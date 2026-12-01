@@ -16,6 +16,7 @@ var compose = builder.AddDockerComposeEnvironment("compose")
     .ConfigureComposeFile(file => file.Name = "detour");
 
 var postgres = builder.AddPostgres("postgres")
+    .WithImageTag("18.7")
     .WithDataVolume(builder.ExecutionContext.IsPublishMode ? "detour-postgres-data" : null);
 
 var tripDb = postgres.AddDatabase("tripdb");
