@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using SkiaSharp;
@@ -71,15 +72,16 @@ public sealed class PhotoDownloader(IHttpClientFactory clients)
     public static async Task<DownloadedPhoto> NormalizeAsync(Stream source, TimeSpan timeout, CancellationToken cancellationToken)
     {
         if (timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
+        var startedAt = Stopwatch.GetTimestamp();
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(timeout);
         var processingToken = timeoutSource.Token;
         try
         {
-            processingToken.ThrowIfCancellationRequested();
+            ThrowIfCanceledOrTimedOut(cancellationToken, processingToken, startedAt, timeout);
             using var data = await ReadBoundedDataAsync(source, processingToken);
-            processingToken.ThrowIfCancellationRequested();
-            return NormalizeData(data, processingToken);
+            ThrowIfCanceledOrTimedOut(cancellationToken, processingToken, startedAt, timeout);
+            return NormalizeData(data, cancellationToken, processingToken, startedAt, timeout);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && timeoutSource.IsCancellationRequested)
         {
@@ -87,9 +89,14 @@ public sealed class PhotoDownloader(IHttpClientFactory clients)
         }
     }
 
-    private static DownloadedPhoto NormalizeData(SKData data, CancellationToken processingToken)
+    private static DownloadedPhoto NormalizeData(
+        SKData data,
+        CancellationToken cancellationToken,
+        CancellationToken processingToken,
+        long startedAt,
+        TimeSpan timeout)
     {
-        processingToken.ThrowIfCancellationRequested();
+        ThrowIfCanceledOrTimedOut(cancellationToken, processingToken, startedAt, timeout);
         using var codec = SKCodec.Create(data);
         if (codec is null)
             throw InvalidImage();
@@ -108,7 +115,7 @@ public sealed class PhotoDownloader(IHttpClientFactory clients)
         var needsResize = targetWidth != orientedWidth || targetHeight != orientedHeight;
         var needsTransform = origin != SKEncodedOrigin.TopLeft || needsResize;
 
-        processingToken.ThrowIfCancellationRequested();
+        ThrowIfCanceledOrTimedOut(cancellationToken, processingToken, startedAt, timeout);
         using var srgb = SKColorSpace.CreateSrgb();
         var hasAlpha = info.AlphaType != SKAlphaType.Opaque;
         var decodeAlphaType = !hasAlpha
@@ -125,7 +132,7 @@ public sealed class PhotoDownloader(IHttpClientFactory clients)
         if (decodeResult != SKCodecResult.Success)
             throw InvalidImage();
 
-        processingToken.ThrowIfCancellationRequested();
+        ThrowIfCanceledOrTimedOut(cancellationToken, processingToken, startedAt, timeout);
         SKBitmap? transformed = null;
         try
         {
@@ -145,7 +152,7 @@ public sealed class PhotoDownloader(IHttpClientFactory clients)
                 DropAlphaInPlace(decoded, unpremultiply: false);
             }
 
-            processingToken.ThrowIfCancellationRequested();
+            ThrowIfCanceledOrTimedOut(cancellationToken, processingToken, startedAt, timeout);
             var finalBitmap = transformed ?? decoded;
             var opaqueInfo = new SKImageInfo(finalBitmap.Width, finalBitmap.Height, SKColorType.Rgba8888, SKAlphaType.Opaque, srgb);
             using var finalPixmap = new SKPixmap(opaqueInfo, finalBitmap.GetPixels(), finalBitmap.RowBytes);
@@ -154,7 +161,7 @@ public sealed class PhotoDownloader(IHttpClientFactory clients)
             {
                 if (!finalPixmap.Encode(output, SKEncodedImageFormat.Jpeg, JpegQuality) || output.Length == 0)
                     throw InvalidImage();
-                processingToken.ThrowIfCancellationRequested();
+                ThrowIfCanceledOrTimedOut(cancellationToken, processingToken, startedAt, timeout);
                 output.Position = 0;
                 return new DownloadedPhoto(output, "image/jpeg", output.Length);
             }
@@ -168,6 +175,17 @@ public sealed class PhotoDownloader(IHttpClientFactory clients)
         {
             transformed?.Dispose();
         }
+    }
+
+    private static void ThrowIfCanceledOrTimedOut(
+        CancellationToken cancellationToken,
+        CancellationToken processingToken,
+        long startedAt,
+        TimeSpan timeout)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (processingToken.IsCancellationRequested || Stopwatch.GetElapsedTime(startedAt) >= timeout)
+            throw new TimeoutException("Image normalization timed out.");
     }
 
     private static SKBitmap TransformBitmap(
