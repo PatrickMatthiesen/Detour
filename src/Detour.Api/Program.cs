@@ -204,7 +204,7 @@ app.Use(async (context, next) =>
         }
     }
     catch (Exception ex) when (context.Request.Path.StartsWithSegments("/api/places") &&
-        ex is InvalidOperationException or SixLabors.ImageSharp.UnknownImageFormatException or SixLabors.ImageSharp.InvalidImageContentException or HttpRequestException or TimeoutException)
+        ex is InvalidOperationException or HttpRequestException or TimeoutException)
     {
         if (!context.Response.HasStarted)
         {

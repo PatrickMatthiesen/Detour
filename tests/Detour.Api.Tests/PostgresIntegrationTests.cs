@@ -637,6 +637,19 @@ public sealed class PostgresIntegrationTests : IAsyncLifetime
             savedResponse.EnsureSuccessStatusCode();
             var saved = JsonSerializer.Deserialize<TripSnapshot>(await savedResponse.Content.ReadAsStringAsync(), JsonOptions)!;
 
+            using (var invalidForm = new MultipartFormDataContent())
+            {
+                invalidForm.Add(new StringContent(saved.Version.ToString()), "expectedVersion");
+                invalidForm.Add(new ByteArrayContent("not an image"u8.ToArray()), "file", "broken.png");
+                using var invalidUpload = new HttpRequestMessage(HttpMethod.Post, "/api/places/http-photo-place/photo/upload") { Content = invalidForm };
+                invalidUpload.Headers.TryAddWithoutValidation("X-CSRF-TOKEN", csrf);
+                using var invalidResponse = await client.SendAsync(invalidUpload);
+                Assert.Equal(HttpStatusCode.BadRequest, invalidResponse.StatusCode);
+                var invalidBody = JsonSerializer.Deserialize<JsonElement>(await invalidResponse.Content.ReadAsStringAsync(), JsonOptions);
+                Assert.Equal("photo_import_failed", invalidBody.GetProperty("error").GetString());
+                Assert.Equal("invalid_image", invalidBody.GetProperty("details").GetProperty("code").GetString());
+            }
+
             using var form = new MultipartFormDataContent();
             form.Add(new StringContent(saved.Version.ToString()), "expectedVersion");
             form.Add(new StringContent("https://example.test/photo"), "sourceUrl");
