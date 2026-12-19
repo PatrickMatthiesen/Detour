@@ -76,6 +76,10 @@ The development seed is personal local data and is not included in the public re
 
 Map markers for cities are explicitly approximate. Dashed area rings are illustrative planning regions, not city boundaries, and expand to enclose every resolved place in their city group. They keep an approximate default size when a group has no resolved coordinates, while places without coordinates remain in the list. Travel estimates are editable.
 
+In Plan, open **Route** to see city visits in date order. Select a visit and day to add or remove stops. Use the arrows on untimed stops to move them before or after timed stops. Timed stops keep their start times and their order relative to one another. Dashed lines show planned order. A missing location leaves a gap in the line.
+
+Choose **Google Maps** for directions. The link includes the endpoints and passes a travel mode when the journey specifies a supported mode. When a city connection has no matching journey or the mode is blank, the link leaves the choice of travel mode to Google Maps. Detour does not call a routing API or require a key for these links.
+
 The working app opens at `/` (Places), `/plan` (daily planning and whole-trip calendar), and `/preparation` (checklist and packing). Plan includes city-route, journey and booking editors, compact place details and a full-size photo viewer. Prepare supports task due dates and in-app reminders, plus category- and bag-filtered packing. The approved design preview remains at `/4`; numbered routes are experiments.
 
 Place photos live in a private Garage bucket, not in this repository or the frontend deployment. Each place can have one photo with its source, author, caption and license. The API authenticates photo requests; it does not expose Garage credentials or public object URLs. Neighbourhood and illustrative photos are labelled, and unavailable photos show a placeholder.

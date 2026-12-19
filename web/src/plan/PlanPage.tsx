@@ -5,9 +5,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  ExternalLink,
   Hotel,
   MapPin,
   Plus,
+  Route,
   Trash2,
   TrainFront,
   Ticket,
@@ -27,6 +29,8 @@ import BookingsPanel from "./BookingsPanel";
 import TravelEditor from "./TravelEditor";
 import JourneysPanel from "./JourneysPanel";
 import PlaceDetails from "./PlaceDetails";
+import RoutePanel from "./RoutePanel";
+import { directionsUrl, journeyMode, moveDayStop } from "./route";
 import { MutationButton, MutationInput } from "../trip-editing";
 
 export type PlanPageProps = {
@@ -169,7 +173,7 @@ export default function PlanPage({ snapshot, update }: PlanPageProps) {
     setBookingDraft({isNew:true,booking:{id:crypto.randomUUID(),title:"",kind:date?"hotel":"ticket",status:"planned",location:city||null,checkIn:date||null,checkOut:end?.toISOString().slice(0,10)||null}});
   };
   const [stayEditor,setStayEditor] = useState<{id?:string}|null>(null);
-  const [calendarOpen,setCalendarOpen] = useState(false);
+  const [view, setView] = useState<"day" | "calendar" | "route">("day");
   const [showAllStays, setShowAllStays] = useState(false);
   const [placeCity, setPlaceCity] = useState<string | null>(null);
 
@@ -181,12 +185,12 @@ export default function PlanPage({ snapshot, update }: PlanPageProps) {
   const index = Math.max(0, dates.indexOf(focusedDate));
   const date = dates[index] || focusedDate;
   useEffect(() => {
-    if (!date) return;
+    if (!date || view !== "day") return;
     document.querySelector<HTMLElement>(`[data-plan-date="${date}"]`)?.scrollIntoView({
       block: "nearest",
       inline: "center",
     });
-  }, [date]);
+  }, [date, view]);
 
   const summary = useMemo(() => daySummary(snapshot, date), [date, snapshot]);
   const currentStays = useMemo(
@@ -213,9 +217,11 @@ export default function PlanPage({ snapshot, update }: PlanPageProps) {
   const dateBookings = summary.bookings;
 
   const addToDay = (place: Place) => {
-    if (!date || scheduledIds.has(place.id)) return;
-    update((current) => {
-      if (current.activities.some((activity) => activity.date === date && activity.placeId === place.id && activity.status !== "cancelled")) {
+    if (!date || scheduledIds.has(place.id)) return false;
+    // Queued updates replay against saved snapshots. Later moves and removals need the same ID.
+    const id = crypto.randomUUID();
+    return update((current) => {
+      if (daySummary(current, date).activities.some((activity) => activity.placeId === place.id)) {
         return current;
       }
       return {
@@ -224,7 +230,7 @@ export default function PlanPage({ snapshot, update }: PlanPageProps) {
         activities: [
           ...current.activities,
           {
-            id: crypto.randomUUID(),
+            id,
             placeId: place.id,
             date,
             startTime: null,
@@ -245,9 +251,31 @@ export default function PlanPage({ snapshot, update }: PlanPageProps) {
   };
 
   return (
-    <main className={`plan-page${calendarOpen ? " calendar-open" : ""}`}>
+    <main className="plan-page">
+      {view === "route" ? (
+        <RoutePanel
+          snapshot={snapshot}
+          date={date}
+          dates={dates}
+          onDate={setFocusedDate}
+          onClose={() => setView("day")}
+          onAdd={addToDay}
+          onRemove={removeActivity}
+          onMove={(id, direction) => update(current => moveDayStop(current, date, id, direction))}
+          onStays={id => setStayEditor({ id })}
+          onJourney={leg => leg ? setTravelDraft({ leg, isNew: false }) : setJourneysOpen(true)}
+        />
+      ) : view === "calendar" ? (
+        <TripCalendar snapshot={snapshot} selectedDate={date} onClose={() => setView("day")}
+          onSelect={next => { setFocusedDate(next); setView("day"); }} />
+      ) : <>
       <section className={`plan-stays${showAllStays ? " is-expanded" : ""}`} aria-label="City stays">
-        <div className="plan-stays-label"><span>Cities</span><button className="plan-toggle-stays" aria-expanded={showAllStays} onClick={()=>setShowAllStays(value=>!value)}>{showAllStays ? "Collapse" : `${currentStays[0]?.city || "View route"} ▾`}</button></div>
+        <div className="plan-stays-label">
+          <button type="button" className="plan-open-route" onClick={() => setView("route")}>
+            <Route size={16} aria-hidden="true" /> Route
+          </button>
+          <button type="button" className="plan-toggle-stays" aria-expanded={showAllStays} onClick={()=>setShowAllStays(value=>!value)}>{showAllStays ? "Collapse" : `${currentStays[0]?.city || "City stays"} ▾`}</button>
+        </div>
         <div className="plan-stay-list">
           {snapshot.stays.length ? [...snapshot.stays].sort((a,b)=>a.checkIn.localeCompare(b.checkIn)).map((stay) => (
             <button
@@ -266,7 +294,6 @@ export default function PlanPage({ snapshot, update }: PlanPageProps) {
         </div>
       </section>
 
-      {calendarOpen ? <TripCalendar snapshot={snapshot} selectedDate={date} onClose={()=>setCalendarOpen(false)} onSelect={next=>{setFocusedDate(next);setCalendarOpen(false)}}/> : <>
       <section className="plan-date-nav" aria-label="Trip dates">
         <button type="button" className="plan-icon-button" onClick={() => shiftDate(-1)} disabled={index === 0} aria-label="Previous day"><ChevronLeft size={18} /></button>
         <div className="plan-date-list">
@@ -279,8 +306,8 @@ export default function PlanPage({ snapshot, update }: PlanPageProps) {
           ))}
         </div>
         <button type="button" className="plan-icon-button" onClick={() => shiftDate(1)} disabled={index === dates.length - 1 || !dates.length} aria-label="Next day"><ChevronRight size={18} /></button>
-        <button type="button" className="plan-calendar-switch" disabled={!dates.includes(today)} onClick={()=>{setFocusedDate(today);setCalendarOpen(false)}}>Today</button>
-        <button type="button" className="plan-calendar-switch" onClick={()=>setCalendarOpen(true)} aria-label="Whole trip" title="Whole trip calendar"><CalendarDays size={18}/><span>Whole trip</span></button>
+        <button type="button" className="plan-calendar-switch" disabled={!dates.includes(today)} onClick={() => setFocusedDate(today)}>Today</button>
+        <button type="button" className="plan-calendar-switch" onClick={() => setView("calendar")} aria-label="Whole trip" title="Whole trip calendar"><CalendarDays size={18}/><span>Whole trip</span></button>
       </section>
 
       <div className="plan-layout">
@@ -299,7 +326,27 @@ export default function PlanPage({ snapshot, update }: PlanPageProps) {
           <div className="plan-commitments">
             <div className="plan-section-head"><span>Commitments</span><div className="plan-commitment-tools"><button type="button" className="plan-booking-link" onClick={()=>setJourneysOpen(true)}>Journeys</button><button type="button" className="plan-booking-link" onClick={()=>setBookingsOpen(true)}>Bookings</button></div></div>
             {currentStays.map((stay) => <div className="plan-commitment plan-stay-commitment" key={stay.id}><span className="plan-commitment-icon"><Hotel size={15} /></span><span className="plan-commitment-copy"><strong>{stay.name || `Stay in ${stay.city}`}</strong><small>Planned stay · {stay.city}</small></span></div>)}
-            {summary.travelLegs.map((leg) => <div className="plan-commitment plan-travel-commitment" key={leg.id}><span className="plan-commitment-icon"><TrainFront size={15} /></span><span className="plan-commitment-copy"><button type="button" className="plan-booking-link" onClick={()=>setTravelDraft({leg,isNew:false})}>{leg.from} → {leg.to}</button><small>{leg.mode || "Travel"} · {durationLabel(leg.durationMinutes)}{leg.estimated ? " · estimated" : ""}</small></span></div>)}
+            {summary.travelLegs.map(leg => {
+              const mode = journeyMode(leg.mode);
+              return (
+                <div className="plan-commitment plan-travel-commitment" key={leg.id}>
+                  <span className="plan-commitment-icon"><TrainFront size={15} /></span>
+                  <span className="plan-commitment-copy">
+                    <button type="button" className="plan-booking-link" onClick={() => setTravelDraft({ leg, isNew: false })}>
+                      {leg.from} → {leg.to}
+                    </button>
+                    <small>{leg.mode || "Travel"} · {durationLabel(leg.durationMinutes)}{leg.estimated ? " · estimated" : ""}</small>
+                  </span>
+                  {(mode || !leg.mode?.trim()) && leg.from.trim() && leg.to.trim() && (
+                    <a className="plan-directions" href={directionsUrl(leg.from, leg.to, mode)}
+                      target="_blank" rel="noopener noreferrer"
+                      aria-label={`Open directions from ${leg.from} to ${leg.to} in Google Maps`}>
+                      Google Maps <ExternalLink size={13} aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
+              );
+            })}
             {dateBookings.map((booking) => <Commitment booking={booking} date={date} timeZone={snapshot.trip.timeZone} onEdit={()=>setBookingDraft({booking,isNew:false})} key={booking.id} />)}
             {(summary.accommodationCovered || (date >= (snapshot.trip.arrival?.date || snapshot.trip.startDate) && date < (snapshot.trip.departure?.date || snapshot.trip.endDate))) && <p className={`plan-lodging-status${summary.accommodationCovered ? " is-covered" : ""}`}>
               <Hotel size={13} /> {summary.accommodationCovered ? "Confirmed accommodation covers this night" : `No confirmed accommodation for the night of ${shortDate(date)}`}

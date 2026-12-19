@@ -1,0 +1,194 @@
+.route-map {
+  --route-map-paper: #fffaf1;
+  --route-map-ink: #292e27;
+  --route-map-red: #b9422e;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: clip;
+  background: #f5f1e8;
+  color: var(--route-map-ink);
+  font: 400 13px/1.35 "IBM Plex Sans", system-ui, sans-serif;
+}
+
+.route-map .route-map-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  z-index: 0;
+  overflow: clip;
+}
+
+.route-map .route-map-canvas[hidden] { display: none; }
+
+.route-map .maplibregl-ctrl-group {
+  background: var(--route-map-paper);
+  box-shadow: 0 2px 6px #43372526;
+}
+
+.route-map .maplibregl-ctrl-attrib {
+  background-color: var(--route-map-paper);
+  font-size: 10px;
+}
+
+.route-map-marker {
+  display: grid;
+  grid-template-columns: repeat(var(--route-map-columns), minmax(30px, auto));
+  gap: 3px;
+}
+
+.route-map-marker::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: -1;
+  width: var(--route-map-leader-length, 0px);
+  border-top: 1px solid var(--route-map-red);
+  transform: rotate(var(--route-map-leader-angle, 0rad));
+  transform-origin: left center;
+  pointer-events: none;
+  content: "";
+}
+
+/* Keep nearby leader lines behind the number at the original location. */
+.route-map-marker:not(.is-offset),
+.route-map-marker.is-active { z-index: 1; }
+.route-map-marker:hover,
+.route-map-marker:focus-within { z-index: 2; }
+
+.route-map-number {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 4px;
+  border: 2px solid var(--route-map-paper);
+  border-radius: 999px;
+  background: var(--route-map-red);
+  color: #fff;
+  box-shadow: 0 2px 4px #50302438;
+  font: 700 13px/1 "IBM Plex Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+button.route-map-number { cursor: pointer; }
+
+.route-map-number[aria-pressed="true"],
+.route-map-number:hover {
+  background: #873021;
+  box-shadow: 0 0 0 2px #873021, 0 2px 5px #50302450;
+}
+
+.route-map :is(button, a, .maplibregl-canvas):focus-visible {
+  outline: 2px solid #315a72;
+  outline-offset: 2px;
+}
+
+.route-map .maplibregl-canvas:focus-visible { outline-offset: -3px; }
+
+.route-map-marker-name {
+  position: absolute;
+  top: calc(50% + var(--route-map-label-y, 0px));
+  left: calc(50% + var(--route-map-label-x, 0px));
+  width: max-content;
+  max-width: 155px;
+  padding: 3px 7px;
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  border: 1px solid #ded5c7;
+  border-radius: 4px;
+  background: var(--route-map-paper);
+  box-shadow: 0 2px 4px #43372512;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.route-map-legend,
+.route-map-notice {
+  position: absolute;
+  z-index: 1;
+  padding: 7px 9px;
+  border: 1px solid #ded5c7;
+  border-radius: 6px;
+  background: var(--route-map-paper);
+  box-shadow: 0 2px 6px #43372512;
+  color: #595347;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.route-map-legend {
+  position: static;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  border: 0;
+  border-top: 1px solid #ded5c7;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.route-map-legend p { margin: 0; }
+.route-map-legend p span { margin-left: 6px; }
+.route-map-legend strong { color: var(--route-map-ink); }
+.route-map-legend .route-map-missing { margin-left: auto; }
+
+.route-map-dash {
+  width: 19px;
+  border-top: 2px dashed var(--route-map-red);
+}
+
+.route-map-notice {
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 70px);
+  margin: 0;
+}
+
+.route-map-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 10px;
+  padding: 16px;
+  overflow: auto;
+}
+
+.route-map-fallback p { margin: 0; }
+
+.route-map-fallback ol {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-map-fallback-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 2px;
+  border: 1px solid #ded5c7;
+  border-radius: 20px;
+  background: var(--route-map-paper);
+  color: var(--route-map-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.route-map-fallback-stop:hover,
+.route-map-fallback-stop[aria-pressed="true"] { border-color: var(--route-map-red); }
