@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import maplibregl from "maplibre-gl";
-import { cityAreaPerimeter, cityRouteFeatures } from "./design-map";
+import { cityAreaPerimeter, cityRouteFeatures, planningCityAreaFeatures } from "./design-map";
+import { STATUS_COLORS } from "../places/route-status";
 import type { Place } from "../types";
 
 it("restores all ten connections when combined stay cities are corrected", () => {
@@ -14,7 +15,7 @@ it("restores all ten connections when combined stay cities are corrected", () =>
 
 type Coordinate = readonly number[];
 
-function insidePolygon(point: Coordinate, polygon: Array<[number, number]>) {
+function insidePolygon(point: Coordinate, polygon: ReadonlyArray<Coordinate>) {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const [x, y] = polygon[i];
@@ -100,6 +101,36 @@ describe("design map city areas", () => {
     expect(perimeter).toHaveLength(49);
     expect(perimeter[0][0]).toBeCloseTo(137.019, 3);
     expect(perimeter[12][1]).toBeCloseTo(35.271, 3);
+  });
+
+  it("keeps one planning area per mapped city across repeat visits and adds the current city", () => {
+    const areas = planningCityAreaFeatures(
+      [
+        { name: "Tokyo", coordinates: [139.7, 35.68] },
+        { name: "Unmapped", coordinates: null },
+        { name: "Osaka", coordinates: [135.502, 34.694] },
+        { name: "Tokyo", coordinates: [139.7, 35.68] },
+      ],
+      "Nagoya",
+      [place("ghibli-park", "Nagoya", 137.095, 35.185)],
+      new Set(),
+      { Osaka: { status: "booked", label: "Booked", detail: "All nights booked" } },
+    );
+
+    expect(areas).toHaveLength(3);
+    expect(insidePolygon([139.7, 35.68], areas[0].geometry.coordinates[0])).toBe(true);
+    expect(insidePolygon([135.502, 34.694], areas[1].geometry.coordinates[0])).toBe(true);
+    expect(insidePolygon([137.095, 35.185], areas[2].geometry.coordinates[0])).toBe(true);
+    expect(areas.map(area => area.properties?.statusColor)).toEqual([
+      STATUS_COLORS.picked, STATUS_COLORS.booked, STATUS_COLORS.saved,
+    ]);
+  });
+
+  it("keeps the current city's planning area when there are no visits", () => {
+    const areas = planningCityAreaFeatures([], "Nagoya", [], new Set(), {});
+
+    expect(areas).toHaveLength(1);
+    expect(areas[0].geometry.coordinates).toEqual([cityAreaPerimeter("Nagoya", [])]);
   });
 });
 

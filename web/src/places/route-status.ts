@@ -13,6 +13,7 @@ export interface RouteStop {
   city: string;
   checkIn: string;
   checkOut: string;
+  stayId: string;
   status: PlanningStatus;
   bookedNights: number;
   totalNights: number;
@@ -34,7 +35,7 @@ interface StopGroup {
   checkIn: string;
   checkOut: string;
   range: ParsedRange | null;
-  stays: Stay[];
+  stays: [Stay, ...Stay[]];
 }
 
 const DAY = 86_400_000;
@@ -177,6 +178,7 @@ export function buildRouteStops(trip: TripSnapshot | null): RouteStop[] {
       city: group.city,
       checkIn: group.checkIn,
       checkOut: group.checkOut,
+      stayId: group.stays[0].id,
       bookedNights,
       totalNights,
       ...statusCopy(bookedNights, totalNights),

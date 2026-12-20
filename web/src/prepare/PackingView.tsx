@@ -1,6 +1,6 @@
 import { MutationButton, EditingNotice, useTripEditing } from "../trip-editing";
 import type { TripMutate } from "../trip-store";
-import { Check, PackageCheck, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PackingItem, TripSnapshot } from "../types";
 import "./PackingView.css";
@@ -231,19 +231,10 @@ export default function PackingView({ snapshot, update }: Props) {
 
   return (
     <section className="packing-view" aria-label="Packing list">
-      <div className="packing-toolbar">
-        <div className="packing-count" aria-live="polite">
-          <PackageCheck size={18} aria-hidden="true" />
-          <strong>{packedCount} / {items.length}</strong>
-          <span>packed</span>
-        </div>
-        <MutationButton type="button" className="packing-add-button" onClick={openAdd}><Plus size={16} /> Add item</MutationButton>
-      </div>
-
-      <div className="packing-filters" role="toolbar" aria-label="Packing filters">
+      <div className="packing-toolbar" role="group" aria-label="Packing controls">
         <div className="packing-filter-tabs" role="group" aria-label="Packing status">
-          <button type="button" className={filter === "all" ? "is-active" : ""} aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All <span>{items.length}</span></button>
-          <button type="button" className={filter === "unpacked" ? "is-active" : ""} aria-pressed={filter === "unpacked"} onClick={() => setFilter("unpacked")}>Unpacked <span>{items.length - packedCount}</span></button>
+          <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All <span>{items.length}</span></button>
+          <button type="button" aria-pressed={filter === "unpacked"} onClick={() => setFilter("unpacked")}>Unpacked <span>{items.length - packedCount}</span></button>
         </div>
         {bags.length > 0 && (
           <label className="packing-bag-filter">
@@ -254,6 +245,10 @@ export default function PackingView({ snapshot, update }: Props) {
             </select>
           </label>
         )}
+        <div className="packing-toolbar-actions">
+          <span className="packing-count" aria-live="polite">{packedCount} of {items.length} packed</span>
+          <MutationButton type="button" className="packing-add-button" onClick={openAdd}><Plus size={16} aria-hidden="true" /> Add item</MutationButton>
+        </div>
       </div>
 
       {groups.length > 0 ? (
@@ -293,7 +288,7 @@ export default function PackingView({ snapshot, update }: Props) {
                           <button type="button" className="packing-confirm-cancel" onClick={() => setDeletingId(null)}>Cancel</button>
                         </span>
                       ) : (
-                        <MutationButton type="button" className="packing-row-button packing-delete" onClick={() => setDeletingId(item.id)} aria-label={`Delete ${item.name}`} title="Delete item"><Trash2 size={15} /></MutationButton>
+                      <MutationButton type="button" className="packing-row-button packing-delete" onClick={() => setDeletingId(item.id)} aria-label={`Delete ${item.name}`} title="Delete item"><Trash2 size={15} /></MutationButton>
                       )}
                     </div>
                   </li>
@@ -303,12 +298,9 @@ export default function PackingView({ snapshot, update }: Props) {
           ))}
         </div>
       ) : (
-        <div className="packing-empty">
-          <PackageCheck size={25} aria-hidden="true" />
-          <strong>{items.length ? "Nothing matches this filter" : "Your packing list is empty"}</strong>
-          <span>{items.length ? "Try another filter or bag." : "Add the first thing you want to take."}</span>
-          <MutationButton type="button" className="packing-empty-action" onClick={openAdd}><Plus size={15} /> Add item</MutationButton>
-        </div>
+        <p className="packing-empty">
+          {items.length ? "Nothing matches these filters. Try another status or bag." : "Your packing list is empty."}
+        </p>
       )}
 
       {editor && <PackingEditor key={editor.item.id} initial={editor.item} isNew={editor.isNew} categories={categories} bags={bags} onClose={() => setEditor(null)} onSave={(item) => saveItem(item, editor.isNew)} />}
