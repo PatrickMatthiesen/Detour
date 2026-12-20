@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ChevronRight, ExternalLink, SlidersHorizontal, Tras
 import type { Activity, Place, TravelLeg, TripSnapshot } from "../types";
 import type { TripWorkspace } from "../trip-workspace";
 import { MutationButton, MutationInput, useTripEditing } from "../trip-editing";
-import { canMoveStop, directionsUrl, journeyMode, placeEndpoint, type DayStop, type RouteVisit } from "./route";
+import { directionsUrl, journeyMode, placeEndpoint, type DayStop, type RouteVisit } from "./route";
 import "./RoutePanel.css";
 
 type RoutePanelProps = {
@@ -270,16 +270,18 @@ function StopRow({
           <MutationButton
             type="button"
             className="route-panel-icon"
-            disabled={!canMoveStop(activity, previous?.activity)}
+            disabled={!previous}
             onClick={() => onMove(activity.id, -1)}
             aria-label={`Move ${name} up`}
+            title="Move up in the route. Start times and durations stay the same."
           ><ArrowUp size={16} aria-hidden="true" /></MutationButton>
           <MutationButton
             type="button"
             className="route-panel-icon"
-            disabled={!canMoveStop(activity, next?.activity)}
+            disabled={!next}
             onClick={() => onMove(activity.id, 1)}
             aria-label={`Move ${name} down`}
+            title="Move down in the route. Start times and durations stay the same."
           ><ArrowDown size={16} aria-hidden="true" /></MutationButton>
           <MutationButton
             type="button"

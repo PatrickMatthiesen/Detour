@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { LngLat, Point, type LngLatLike } from "maplibre-gl";
 import type { DayStop, RouteVisit } from "../plan/route";
-import { browseRouteLevel, levelAfterZoom, workspaceFit } from "./workspace-map";
+import { browseRouteLevel, levelAfterZoom, workspaceBoundsVisible, workspaceFit } from "./workspace-map";
 
 const visit: RouteVisit = {
   id: "tokyo",
@@ -67,5 +68,30 @@ describe("workspace map fits", () => {
     const context = fitContext({ stops: [], city: "Unknown city", visitId: null });
     expect(workspaceFit(context, [])).toEqual({ bounds: [visit.coordinates, visit.coordinates], maxZoom: 7.5 });
     expect(workspaceFit({ ...context, visits: [] }, []).bounds).toBeNull();
+  });
+});
+
+describe("workspace bounds visibility", () => {
+  it("checks all four corners in the projected viewport", () => {
+    const map = {
+      getCenter: () => new LngLat(0, 0),
+      project: (position: LngLatLike) => {
+        const { lng, lat } = LngLat.convert(position);
+        return new Point(50 + lng + lat, 50 + lng - lat);
+      },
+    };
+    expect(workspaceBoundsVisible(map, [[-20, -20], [20, 20]], 100, 100)).toBe(true);
+    expect(workspaceBoundsVisible(map, [[-20, -20], [20, 20]], 100, 80)).toBe(false);
+  });
+
+  it("projects antimeridian bounds in the world copy nearest the map center", () => {
+    const map = {
+      getCenter: () => new LngLat(-180, 0),
+      project: (position: LngLatLike) => {
+        const { lng, lat } = LngLat.convert(position);
+        return new Point(50 + (lng + 180) * 10, 50 - lat * 10);
+      },
+    };
+    expect(workspaceBoundsVisible(map, [[179, -1], [181, 1]], 100, 100)).toBe(true);
   });
 });

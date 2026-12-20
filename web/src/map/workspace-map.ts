@@ -1,8 +1,9 @@
 import type { Place } from "../types";
+import type { Map } from "maplibre-gl";
 import type { TripWorkspace } from "../trip-workspace";
 import { cityMapCenter } from "../plan/city-location";
 import type { RoutePoint } from "../plan/route";
-import { groupRouteVisits, routeBounds, routePosition } from "../plan/route-map-geometry";
+import { groupRouteVisits, longitudeNear, routeBounds, routePosition } from "../plan/route-map-geometry";
 
 export type MapLevel = TripWorkspace["level"];
 
@@ -28,6 +29,23 @@ export function browseRouteLevel(level: "trip" | "city", zoom: number): "trip" |
 
 export function pointBounds(points: RoutePoint[]) {
   return routeBounds(groupRouteVisits(points.map((point, index) => ({ ...point, number: index + 1 }))));
+}
+
+export function workspaceBoundsVisible(
+  map: Pick<Map, "getCenter" | "project">,
+  [[west, south], [east, north]]: NonNullable<ReturnType<typeof routeBounds>>,
+  width: number,
+  height: number,
+): boolean {
+  const midpoint = (west + east) / 2;
+  const shift = longitudeNear(midpoint, map.getCenter().lng) - midpoint;
+  const corners: [number, number][] = [
+    [west + shift, south], [west + shift, north], [east + shift, south], [east + shift, north],
+  ];
+  return corners.every((corner) => {
+    const { x, y } = map.project(corner);
+    return x >= 0 && x <= width && y >= 0 && y <= height;
+  });
 }
 
 export function workspaceFit(

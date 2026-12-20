@@ -78,7 +78,7 @@ Map markers for cities are explicitly approximate. Dashed area rings are illustr
 
 Places and Plan share a map. Resize or collapse the side panel on desktop, or drag the bottom panel on a phone. In Plan, choose **Trip** to see the city areas and numbered visits. A pin with a plus sign has more visits at the same location. Select the pin to choose a visit by date. Zooming changes the map detail and keeps the selected date. Dashed lines show planned order. A missing location leaves a gap in the line.
 
-Search saved places to add a stop. Use the arrows on untimed stops to move them before or after timed stops. Timed stops keep their start times and their order relative to one another.
+Search saved places to add a stop. The day shows stops in their saved route order. Open a stop's options and use the arrows to move it up or down. Moving a stop keeps its start time and duration.
 
 Choose **Google Maps** for directions. The link includes the endpoints and passes a travel mode when the journey specifies a supported mode. When a city connection has no matching journey or the mode is blank, the link leaves the choice of travel mode to Google Maps. Detour does not call a routing API or require a key for these links.
 

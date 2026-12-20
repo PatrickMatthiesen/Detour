@@ -19,9 +19,9 @@ export function TripExplorer({ snapshot, update, header, planning }: {
   const openPlan = useCallback(() => {
     void navigate({ to: "/plan", resetScroll: false });
   }, [navigate]);
-  const workspace = useTripWorkspace(snapshot, planning, openPlan);
+  const displayTrip = useMemo(() => ({ ...snapshot, places: displayPlaces(snapshot.places) }), [snapshot]);
+  const workspace = useTripWorkspace(displayTrip, planning, openPlan);
   const [adding, setAdding] = useState(false);
-  const trip = useMemo(() => ({ ...snapshot, places: displayPlaces(snapshot.places) }), [snapshot]);
   const selected = useMemo(
     () => new Set(snapshot.places.filter(place => place.selected).map(place => place.id)),
     [snapshot.places],
@@ -35,8 +35,8 @@ export function TripExplorer({ snapshot, update, header, planning }: {
   return <>
     <PlacesExplorer
       workspace={workspace}
-      planPanel={planning ? <PlanPage snapshot={snapshot} update={update} workspace={workspace}/> : undefined}
-      trip={trip} selected={selected} toggle={togglePlace}
+      planPanel={planning ? <PlanPage snapshot={displayTrip} update={update} workspace={workspace}/> : undefined}
+      trip={displayTrip} selected={selected} toggle={togglePlace}
       loading={false} error="" header={header} onAdd={() => setAdding(true)}
       renderEdit={(place, close) => <EditPlaceModal key={place.id} embedded
         place={snapshot.places.find(p => p.id === place.id) ?? place}

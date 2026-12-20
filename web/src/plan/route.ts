@@ -70,10 +70,6 @@ export function dayStops(snapshot: TripSnapshot, date: string): DayStop[] {
   });
 }
 
-export function canMoveStop(current: Activity, adjacent?: Activity): boolean {
-  return Boolean(adjacent && !current.startTime?.trim());
-}
-
 export function moveDayStop(snapshot: TripSnapshot, date: string, id: string, direction: -1 | 1): TripSnapshot {
   const { activities } = daySummary(snapshot, date);
   const index = activities.findIndex((activity) => activity.id === id);
@@ -81,7 +77,7 @@ export function moveDayStop(snapshot: TripSnapshot, date: string, id: string, di
 
   const current = activities[index];
   const adjacent = activities[index + direction];
-  if (!canMoveStop(current, adjacent)) return snapshot;
+  if (!adjacent) return snapshot;
 
   const updated = [...snapshot.activities];
   updated[snapshot.activities.indexOf(current)] = adjacent;

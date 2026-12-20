@@ -156,16 +156,18 @@ it("keeps Plan browsable when offline and restores eligible stop edits", () => {
   expect(add.disabled).toBe(false);
   expect(move.disabled).toBe(false);
   expect(boundary.disabled).toBe(true);
-  expect(timedUp.disabled).toBe(true);
-  expect(timedDown.disabled).toBe(true);
+  expect(timedUp.disabled).toBe(false);
+  expect(timedDown.disabled).toBe(false);
 
   view.rerender(panel(false));
   expect(add.disabled).toBe(true);
   expect(move.disabled).toBe(true);
+  expect(timedUp.disabled).toBe(true);
+  expect(timedDown.disabled).toBe(true);
   expect(remove.disabled).toBe(true);
   expect(time.disabled).toBe(true);
   expect(move.title).toBe("Editing is paused while offline.");
-  for (const action of [add, move, remove]) fireEvent.click(action);
+  for (const action of [add, move, timedUp, timedDown, remove]) fireEvent.click(action);
   expect(update).not.toHaveBeenCalled();
   const walkToPier = screen.getByRole<HTMLAnchorElement>("link", { name: /^Walk, walking directions from your location to Pier \(/ });
   expect(Object.fromEntries(new URL(walkToPier.href).searchParams)).toEqual({
@@ -176,8 +178,8 @@ it("keeps Plan browsable when offline and restores eligible stop edits", () => {
 
   view.rerender(panel(true));
   expect(boundary.disabled).toBe(true);
-  expect(timedUp.disabled).toBe(true);
-  expect(timedDown.disabled).toBe(true);
+  expect(timedUp.disabled).toBe(false);
+  expect(timedDown.disabled).toBe(false);
   fireEvent.click(move);
   expect(dayStops(update.mock.calls[0][0](stopTrip), dates[0]).map(stop => stop.id))
     .toEqual(["first", "fixed", "second", "coffee"]);
@@ -188,6 +190,36 @@ it("keeps Plan browsable when offline and restores eligible stop edits", () => {
 
   fireEvent.click(button("20 Dec"));
   expect(button("20 Dec").getAttribute("aria-current")).toBe("date");
+});
+
+it("moves a timed stop above another timed stop and keeps both schedules", () => {
+  const trip: TripSnapshot = {
+    ...snapshot,
+    activities: [
+      { id: "afternoon", date: dates[0], placeId: "pier", startTime: "15:00", durationMinutes: 45 },
+      { id: "morning", date: dates[0], placeId: "park", startTime: "09:00", durationMinutes: 20 },
+    ],
+  };
+  const update = vi.fn((_updater: TripUpdater) => true);
+  const view = render(<Plan trip={trip} update={update} />);
+  fireEvent.click(button("19 Dec"));
+  const stops = within(screen.getByRole("list", { name: "Planned stops" }));
+  const pier = button(/^Pier 15:00, 45 min/);
+  const park = button(/^Park 09:00, 20 min/);
+  expect(stops.getAllByRole("listitem")).toEqual([pier.closest("li"), park.closest("li")]);
+
+  fireEvent.click(button("Options for Park"));
+  expect(button("Move Park down").disabled).toBe(true);
+  fireEvent.click(button("Move Park up"));
+  expect(update).toHaveBeenCalledTimes(1);
+  const moved = update.mock.calls[0][0](trip);
+  view.rerender(<Plan trip={moved} update={update} />);
+
+  expect(stops.getAllByRole("listitem")).toEqual([park.closest("li"), pier.closest("li")]);
+  expect(park.textContent).toContain("09:00, 20 min");
+  expect(pier.textContent).toContain("15:00, 45 min");
+  expect(button("Move Park up").disabled).toBe(true);
+  expect(button("Move Park down").disabled).toBe(false);
 });
 
 it("shares dates with the trip route and reuses an added stop's ID when queued updates replay", () => {

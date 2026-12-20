@@ -8,7 +8,7 @@ import type { TripWorkspace } from '../trip-workspace';
 import type { RoutePoint } from '../plan/route';
 import { routePosition } from '../plan/route-map-geometry';
 import RouteMap, { addRouteLayers, routeSource } from '../plan/RouteMap';
-import { browseRouteLevel, levelAfterZoom, workspaceFit } from './workspace-map';
+import { browseRouteLevel, levelAfterZoom, workspaceBoundsVisible, workspaceFit } from './workspace-map';
 import { locationControl } from './location-control';
 import { shortDate } from '../format';
 import './design-map.css';
@@ -228,9 +228,14 @@ export function DesignMap({
   const getOffset = (): MapPoint => [insets.current.leftInset / 2, -insets.current.bottomInset / 2];
 
   const appliedCamera = useRef<{ map: maplibregl.Map; city?: string; focusKey: string | null; planning: boolean; fitKey?: number; width: number; height: number; fitted: boolean } | null>(null);
+  const planEntryPending = useRef(false);
   const updateCamera = useRef<(m: maplibregl.Map) => void>(() => {});
   updateCamera.current = (m) => {
+    if (!planning) planEntryPending.current = true;
+    const enteringPlan = planning && planEntryPending.current;
+    if (enteringPlan && m.isEasing()) m.stop();
     const { clientWidth, clientHeight } = m.getContainer();
+    // Keep the entry check and fit request pending while the mobile sheet covers the map.
     if (!clientWidth || !clientHeight) return;
     const previous = appliedCamera.current?.map === m ? appliedCamera.current : null;
     // A pin click can update the visit before the router switches to Plan.
@@ -238,12 +243,18 @@ export function DesignMap({
     const fitKey = planning ? workspace?.fitKey : previous?.fitKey ?? 0;
     const sameFit = previous?.fitKey === fitKey;
     const resized = previous && (previous.width !== clientWidth || previous.height !== clientHeight);
-    const fitted = planning && (!sameFit || !!previous?.fitted);
-    appliedCamera.current = { map: m, city, focusKey, planning, fitKey, width: clientWidth, height: clientHeight, fitted };
+    const fitted = planning && (!sameFit || (!enteringPlan && !!previous?.fitted));
+    const camera = { map: m, city, focusKey, planning, fitKey, width: clientWidth, height: clientHeight, fitted };
+    appliedCamera.current = camera;
     if (planning && workspace) {
-      if (sameFit && !(fitted && resized)) return;
+      planEntryPending.current = false;
+      const needsFit = !sameFit || (fitted && resized);
+      if (!needsFit && !enteringPlan) return;
+      // The view can change the container size before ResizeObserver runs.
+      if (enteringPlan) m.resize();
       const { bounds, maxZoom } = workspaceFit(workspace, places);
-      if (!bounds) return;
+      if (!bounds || (!needsFit && workspaceBoundsVisible(m, bounds, clientWidth, clientHeight))) return;
+      camera.fitted = true;
       const [sw, ne] = bounds;
       if (sw[0] === ne[0] && sw[1] === ne[1]) {
         m.jumpTo({ center: sw, zoom: maxZoom });

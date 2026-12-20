@@ -170,9 +170,19 @@ describe("moveDayStop", () => {
     expect(moveDayStop(moved, date, breakfast.id, 1)).toEqual(trip);
   });
 
-  it("preserves the original snapshot for timed stops, boundaries, and absent stops", () => {
-    expect(moveDayStop(trip, date, museum.id, -1)).toBe(trip);
-    expect(moveDayStop(trip, date, museum.id, 1)).toBe(trip);
+  it("swaps two timed stops without changing their schedules or other array positions", () => {
+    const afternoon = activity("afternoon", { startTime: "15:00", durationMinutes: 45 });
+    const morning = activity("morning", { startTime: "09:00", durationMinutes: 20 });
+    const scheduled = snapshot({ activities: [afternoon, cancelled, tomorrow, morning] });
+
+    expect(dayStops(scheduled, date).map(stop => stop.id)).toEqual([afternoon.id, morning.id]);
+    const moved = moveDayStop(scheduled, date, morning.id, -1);
+    expect(moved.activities).toEqual([morning, cancelled, tomorrow, afternoon]);
+    expect(dayStops(moved, date).map(stop => stop.activity)).toEqual([morning, afternoon]);
+    expect(moveDayStop(moved, date, morning.id, 1)).toEqual(scheduled);
+  });
+
+  it("preserves the original snapshot at boundaries and for absent stops", () => {
     expect(moveDayStop(trip, date, first.id, -1)).toBe(trip);
     expect(moveDayStop(trip, date, dinner.id, 1)).toBe(trip);
     expect(moveDayStop(trip, date, tomorrow.id, -1)).toBe(trip);
