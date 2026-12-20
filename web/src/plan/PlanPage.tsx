@@ -1,45 +1,27 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  CalendarDays,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  ExternalLink,
-  Hotel,
-  MapPin,
-  Plus,
-  Route,
-  Trash2,
-  TrainFront,
-  Ticket,
-} from "lucide-react";
-import { displayPlaces } from "../places/displayPlaces";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { CalendarDays, Clock3, ExternalLink, Hotel, Plus, Ticket, TrainFront, X } from "lucide-react";
 import { formatDateTime, longDate, shortDate, weekday } from "../format";
-import { photoFor } from "../photos/place-photo";
-import PlacePhoto from "../photos/PlacePhoto";
-import { daySummary, datesForTrip, isCheckoutDay } from "./planning";
+import type { TripWorkspace } from "../trip-workspace";
 import type { Activity, Booking, Place, TravelLeg, TripSnapshot } from "../types";
-import { defaultPlanDate, useTripToday } from "./current-day";
-import TripCalendar, { DayIndicators } from "./TripCalendar";
-import "./plan.css";
-import StayEditor from "./StayEditor";
+import { MutationButton } from "../trip-editing";
+import { useTripToday } from "./current-day";
+import { daySummary, datesForTrip, isCheckoutDay } from "./planning";
+import { directionsUrl, journeyMode, moveDayStop } from "./route";
 import BookingEditor from "./BookingEditor";
 import BookingsPanel from "./BookingsPanel";
-import TravelEditor from "./TravelEditor";
 import JourneysPanel from "./JourneysPanel";
 import PlaceDetails from "./PlaceDetails";
-import RoutePanel from "./RoutePanel";
-import { directionsUrl, journeyMode, moveDayStop } from "./route";
-import { MutationButton, MutationInput } from "../trip-editing";
+import RoutePanel, { dateLabel } from "./RoutePanel";
+import StayEditor from "./StayEditor";
+import TravelEditor from "./TravelEditor";
+import TripCalendar from "./TripCalendar";
+import "./plan.css";
 
 export type PlanPageProps = {
   snapshot: TripSnapshot;
+  workspace: TripWorkspace;
   update: (fn: (s: TripSnapshot) => TripSnapshot) => boolean;
 };
-
-const placeCopy = (place: Place) =>
-  place.description || place.notes?.split("\n")[0] || "A saved idea waiting for a closer look.";
 
 const hoursLabel = (minutes:number) => `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}`;
 
@@ -87,316 +69,327 @@ export function Commitment({ booking, date, timeZone, onEdit }: { booking: Booki
   );
 }
 
-function ActivityRow({
-  activity,
-  place,
-  update,
-  remove,
-}: {
-  activity: Activity;
-  place: Place | undefined;
-  update: PlanPageProps["update"];
-  remove: () => void;
+function SavedPlacePicker({ id, places, city, scheduledIds, onAdd, onDetails, onClose }: {
+  id: string;
+  places: Place[];
+  city: string;
+  scheduledIds: Set<string | null | undefined>;
+  onAdd: (place: Place) => void;
+  onDetails: (id: string) => void;
+  onClose: () => void;
 }) {
-  const [startTime, setStartTime] = useState(activity.startTime || "");
-  const [duration, setDuration] = useState(
-    activity.durationMinutes == null ? "" : String(activity.durationMinutes),
-  );
-
-  useEffect(() => {
-    setStartTime(activity.startTime || "");
-    setDuration(activity.durationMinutes == null ? "" : String(activity.durationMinutes));
-  }, [activity.durationMinutes, activity.startTime]);
-
-  const save = (patch: Partial<Activity>) =>
-    update((snapshot) => ({
-      ...snapshot,
-      activities: snapshot.activities.map((item) =>
-        item.id === activity.id ? { ...item, ...patch } : item,
-      ),
-    }));
+  const [query, setQuery] = useState("");
+  const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  const candidates = places.filter(place => {
+    if (scheduledIds.has(place.id)) return false;
+    const searchText = [place.name, place.city, place.area, place.category].filter(Boolean).join(" ").toLocaleLowerCase();
+    return terms.every(term => searchText.includes(term));
+  }).sort((a, b) => Number(b.city === city) - Number(a.city === city) || a.name.localeCompare(b.name));
 
   return (
-    <article className="plan-activity-row">
-      <span className="plan-activity-dot" aria-hidden="true"><Check size={13} /></span>
-      <div className="plan-activity-main">
-        <strong>{place?.name || activity.title || "Unlinked activity"}</strong>
-        <span>{place?.area || place?.city || "Saved activity"}</span>
+    <section className="plan-picker" id={id} aria-label="Saved places">
+      <div className="plan-picker-search">
+        <input type="search" aria-label="Search saved places" placeholder="Search saved places" value={query}
+          onChange={event => setQuery(event.target.value)} />
+        <button type="button" className="plan-control" onClick={onClose} aria-label="Close saved places">
+          <X size={16} aria-hidden="true" />
+        </button>
       </div>
-      <label className="plan-field plan-time-field">
-        <span>Starts</span>
-        <MutationInput
-          type="time"
-          value={startTime}
-          onChange={(event) => setStartTime(event.target.value)}
-          onBlur={() => {if ((startTime || null) !== (activity.startTime || null)) save({ startTime: startTime || null });}}
-          aria-label={`Start time for ${place?.name || activity.title || "activity"}`}
-        />
-      </label>
-      <label className="plan-field plan-duration-field">
-        <span>Minutes</span>
-        <MutationInput
-          type="number"
-          min="1"
-          inputMode="numeric"
-          placeholder="Unknown"
-          value={duration}
-          onChange={(event) => setDuration(event.target.value)}
-          onBlur={() => {
-            const value = duration.trim() ? Number(duration) : null;
-            save({ durationMinutes: Number.isInteger(value) && value && value > 0 ? value : null });
-          }}
-          aria-label={`Duration for ${place?.name || activity.title || "activity"}`}
-        />
-      </label>
-      <MutationButton type="button" className="plan-icon-button plan-remove" onClick={remove} aria-label={`Remove ${place?.name || activity.title || "activity"}`}>
-        <Trash2 size={15} />
-      </MutationButton>
-    </article>
+      {candidates.length ? (
+        <ul className="plan-picker-list" role="list">
+          {candidates.map(place => (
+            <li key={place.id}>
+              <button type="button" className="plan-picker-place" onClick={() => onDetails(place.id)}>
+                <strong>{place.name}</strong>
+                {place.city && <small>{[place.city, place.area].filter(Boolean).join(", ")}</small>}
+              </button>
+              <MutationButton type="button" className="plan-control" onClick={() => onAdd(place)}
+                aria-label={`Add ${place.name} to this day`} title="Add to this day">
+                <Plus size={16} aria-hidden="true" />
+              </MutationButton>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="plan-empty">{terms.length ? "No matching saved places." : "No saved places to add to this day."}</p>}
+    </section>
   );
 }
 
-export default function PlanPage({ snapshot, update }: PlanPageProps) {
+function CalendarDialog({ snapshot, date, onClose, onSelect }: {
+  snapshot: TripSnapshot;
+  date: string;
+  onClose: () => void;
+  onSelect: (date: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+  }, []);
+  return (
+    <dialog ref={dialog} className="plan-calendar-dialog" aria-label="Whole trip calendar" onCancel={onClose}>
+      <div className="plan-calendar-content">
+        <button type="button" className="plan-control plan-calendar-close" onClick={onClose} aria-label="Close calendar">
+          <X size={16} aria-hidden="true" />
+        </button>
+        <TripCalendar snapshot={snapshot} selectedDate={date} onSelect={onSelect} />
+      </div>
+    </dialog>
+  );
+}
+
+export default function PlanPage({ snapshot, workspace, update }: PlanPageProps) {
+  const { date, level, city, visits, visitId, placeId, selectVisit, selectDate, setLevel } = workspace;
   const dates = useMemo(() => datesForTrip(snapshot), [snapshot]);
   const today = useTripToday(snapshot.trip.timeZone);
-  const preferredDate = defaultPlanDate(snapshot, today);
-  const [focusedDate, setFocusedDate] = useState(preferredDate);
-  useEffect(() => { setFocusedDate(preferredDate); }, [today, snapshot.trip.id]);
-  const [journeysOpen,setJourneysOpen] = useState(false);
-  const [travelDraft,setTravelDraft] = useState<{leg:TravelLeg,isNew:boolean}|null>(null);
-  const [detailPlace,setDetailPlace] = useState<Place|null>(null);
-  const [bookingsOpen,setBookingsOpen] = useState(false);
-  const [bookingDraft,setBookingDraft] = useState<{booking:Booking,isNew:boolean}|null>(null);
-  const onAddAccommodation = (date?:string,city?:string)=>{
-    const end=date ? new Date(date+"T12:00:00Z") : null;
-    if(end)end.setUTCDate(end.getUTCDate()+1);
-    setBookingDraft({isNew:true,booking:{id:crypto.randomUUID(),title:"",kind:date?"hotel":"ticket",status:"planned",location:city||null,checkIn:date||null,checkOut:end?.toISOString().slice(0,10)||null}});
-  };
-  const [stayEditor,setStayEditor] = useState<{id?:string}|null>(null);
-  const [view, setView] = useState<"day" | "calendar" | "route">("day");
-  const [showAllStays, setShowAllStays] = useState(false);
-  const [placeCity, setPlaceCity] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (focusedDate && dates.includes(focusedDate)) return;
-    setFocusedDate(dates.includes(preferredDate) ? preferredDate : dates[0] || "");
-  }, [dates, focusedDate, preferredDate]);
-
-  const index = Math.max(0, dates.indexOf(focusedDate));
-  const date = dates[index] || focusedDate;
-  useEffect(() => {
-    if (!date || view !== "day") return;
-    document.querySelector<HTMLElement>(`[data-plan-date="${date}"]`)?.scrollIntoView({
-      block: "nearest",
-      inline: "center",
-    });
-  }, [date, view]);
-
   const summary = useMemo(() => daySummary(snapshot, date), [date, snapshot]);
-  const currentStays = useMemo(
-    () => snapshot.stays.filter((stay) => date >= stay.checkIn && date < stay.checkOut),
-    [date, snapshot.stays],
-  );
-  const cities = useMemo(() => {
-    const fromStays = snapshot.stays.map((stay) => stay.city).filter(Boolean);
-    const fromPlaces = snapshot.places.map((place) => place.city).filter(Boolean);
-    return [...new Set([...fromStays, ...fromPlaces])];
-  }, [snapshot.places, snapshot.stays]);
-  const shownCities = summary.cities.length ? summary.cities : cities;
-  const selectedPlaces = useMemo(() => {
-    const activeCity = placeCity && shownCities.includes(placeCity) ? placeCity : null;
-    const allowed = activeCity ? [activeCity] : shownCities;
-    return displayPlaces(snapshot.places)
-      .filter((place) => allowed.length === 0 || allowed.includes(place.city))
-      .sort((a, b) => Number(Boolean(b.selected)) - Number(Boolean(a.selected)));
-  }, [placeCity, shownCities, snapshot.places]);
-  const scheduledIds = useMemo(
-    () => new Set(summary.activities.map((activity) => activity.placeId).filter(Boolean)),
-    [summary.activities],
-  );
-  const dateBookings = summary.bookings;
+  const currentStays = snapshot.stays.filter(stay => date >= stay.checkIn && date < stay.checkOut);
+  const scheduledIds = new Set(summary.activities.map(activity => activity.placeId));
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [journeysOpen, setJourneysOpen] = useState(false);
+  const [travelDraft, setTravelDraft] = useState<{ leg: TravelLeg; isNew: boolean } | null>(null);
+  const [detailPlaceId, setDetailPlaceId] = useState<string | null>(null);
+  const [bookingsOpen, setBookingsOpen] = useState(false);
+  const [bookingDraft, setBookingDraft] = useState<{ booking: Booking; isNew: boolean } | null>(null);
+  const [stayEditor, setStayEditor] = useState<{ id?: string } | null>(null);
+  const pickerId = useId();
+  const pickerToggle = useRef<HTMLButtonElement>(null);
+  const dayStrip = useRef<HTMLDivElement>(null);
+  const currentDay = useRef<HTMLButtonElement>(null);
+  const detailPlace = snapshot.places.find(place => place.id === (placeId ?? detailPlaceId));
 
-  const addToDay = (place: Place) => {
+  useEffect(() => {
+    const strip = dayStrip.current;
+    const button = currentDay.current;
+    if (!strip || !button) return;
+    const stripBounds = strip.getBoundingClientRect();
+    const dayBounds = button.getBoundingClientRect();
+    if (dayBounds.left < stripBounds.left || dayBounds.right > stripBounds.right) {
+      strip.scrollLeft += dayBounds.left - stripBounds.left - (strip.clientWidth - button.clientWidth) / 2;
+    }
+  }, [date]);
+
+  function addToDay(place: Place) {
     if (!date || scheduledIds.has(place.id)) return false;
-    // Queued updates replay against saved snapshots. Later moves and removals need the same ID.
+    // Keep the ID stable when the queued mutation replays against a saved snapshot.
     const id = crypto.randomUUID();
-    return update((current) => {
-      if (daySummary(current, date).activities.some((activity) => activity.placeId === place.id)) {
-        return current;
-      }
+    return update(current => {
+      if (daySummary(current, date).activities.some(activity => activity.placeId === place.id)) return current;
       return {
         ...current,
-        places: current.places.map((item) => item.id === place.id ? { ...item, selected: true } : item),
-        activities: [
-          ...current.activities,
-          {
-            id,
-            placeId: place.id,
-            date,
-            startTime: null,
-            durationMinutes: place.durationMinutes ?? null,
-            status: "planned",
-          },
-        ],
+        places: current.places.map(item => item.id === place.id ? { ...item, selected: true } : item),
+        activities: [...current.activities, {
+          id, placeId: place.id, date, startTime: null,
+          durationMinutes: place.durationMinutes ?? null, status: "planned",
+        }],
       };
     });
-  };
+  }
 
-  const removeActivity = (id: string) =>
-    update((current) => ({ ...current, activities: current.activities.filter((activity) => activity.id !== id) }));
+  function closePicker() {
+    setPickerOpen(false);
+    pickerToggle.current?.focus();
+  }
 
-  const shiftDate = (offset: number) => {
-    const next = dates[index + offset];
-    if (next) setFocusedDate(next);
-  };
+  function openVisit(id: string) {
+    const visit = visits.find(item => item.id === id);
+    if (!visit) return;
+    if (dates.some(day => day >= visit.checkIn && day < visit.checkOut)) selectVisit(id);
+    else setStayEditor({ id });
+  }
+
+  function closeDetails() {
+    setDetailPlaceId(null);
+    if (placeId) workspace.clearPlace();
+  }
+
+  function addBooking(day?: string, location?: string) {
+    const end = day ? new Date(day + "T12:00:00Z") : null;
+    if (end) end.setUTCDate(end.getUTCDate() + 1);
+    setBookingDraft({
+      isNew: true,
+      booking: {
+        id: crypto.randomUUID(), title: "", kind: day ? "hotel" : "ticket", status: "planned",
+        location: location || null, checkIn: day || null, checkOut: end?.toISOString().slice(0, 10) || null,
+      },
+    });
+  }
+
+  function openJourney(leg?: TravelLeg) {
+    if (leg) setTravelDraft({ leg, isNew: false });
+    else setJourneysOpen(true);
+  }
 
   return (
-    <main className="plan-page">
-      {view === "route" ? (
-        <RoutePanel
-          snapshot={snapshot}
-          date={date}
-          dates={dates}
-          onDate={setFocusedDate}
-          onClose={() => setView("day")}
-          onAdd={addToDay}
-          onRemove={removeActivity}
-          onMove={(id, direction) => update(current => moveDayStop(current, date, id, direction))}
-          onStays={id => setStayEditor({ id })}
-          onJourney={leg => leg ? setTravelDraft({ leg, isNew: false }) : setJourneysOpen(true)}
-        />
-      ) : view === "calendar" ? (
-        <TripCalendar snapshot={snapshot} selectedDate={date} onClose={() => setView("day")}
-          onSelect={next => { setFocusedDate(next); setView("day"); }} />
-      ) : <>
-      <section className={`plan-stays${showAllStays ? " is-expanded" : ""}`} aria-label="City stays">
-        <div className="plan-stays-label">
-          <button type="button" className="plan-open-route" onClick={() => setView("route")}>
-            <Route size={16} aria-hidden="true" /> Route
+    <section className="plan-page" aria-label="Plan">
+      <div className="plan-navigation">
+        <div className="plan-toolbar">
+          <button type="button" className="plan-control" aria-pressed={level === "trip"} onClick={() => setLevel("trip", true)}>
+            Trip
           </button>
-          <button type="button" className="plan-toggle-stays" aria-expanded={showAllStays} onClick={()=>setShowAllStays(value=>!value)}>{showAllStays ? "Collapse" : `${currentStays[0]?.city || "City stays"} ▾`}</button>
+          <select className="plan-visit-select" aria-label="City visit"
+            value={level === "trip" ? "" : visitId ?? ""}
+            onChange={event => openVisit(event.target.value)}>
+            <option value="" disabled>{level === "trip" ? "Choose a city visit" : city || "No city stay"}</option>
+            {visits.map(visit => (
+              <option value={visit.id} key={visit.id}>
+                {visit.name}, {dateLabel(visit.checkIn)} to {dateLabel(visit.checkOut)}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="plan-control" onClick={() => setCalendarOpen(true)}
+            aria-label="Whole trip" title="Whole trip calendar">
+            <CalendarDays size={17} aria-hidden="true" />
+          </button>
         </div>
-        <div className="plan-stay-list">
-          {snapshot.stays.length ? [...snapshot.stays].sort((a,b)=>a.checkIn.localeCompare(b.checkIn)).map((stay) => (
-            <button
-              type="button"
-              key={stay.id}
-              className={`plan-stay${currentStays.some((current) => current.id === stay.id) ? " is-current" : ""}`}
-              onClick={() => {
-                setStayEditor({id:stay.id});
-              }}
-            >
-              <strong>{stay.city}</strong>
-              <span>{shortDate(stay.checkIn)} – {shortDate(stay.checkOut)}</span>
-
-            </button>
-          )) : <MutationButton type="button" className="plan-calendar-switch" onClick={()=>setStayEditor({})}><Plus size={15}/> Add city</MutationButton>}
-        </div>
-      </section>
-
-      <section className="plan-date-nav" aria-label="Trip dates">
-        <button type="button" className="plan-icon-button" onClick={() => shiftDate(-1)} disabled={index === 0} aria-label="Previous day"><ChevronLeft size={18} /></button>
-        <div className="plan-date-list">
-          {dates.slice(Math.max(0, Math.min(index - 3, dates.length - 7)), Math.max(0, Math.min(index - 3, dates.length - 7)) + 7).map((item) => (
-            <button type="button" key={item} data-plan-date={item} aria-label={shortDate(item)} className={`plan-date${item === date ? " is-active" : ""}`} onClick={() => setFocusedDate(item)} aria-current={item === date ? "date" : undefined}>
-              <span>{weekday(item)}</span>
-              <strong>{Number(item.slice(8, 10))}</strong>
-              <DayIndicators snapshot={snapshot} date={item}/>
-            </button>
-          ))}
-        </div>
-        <button type="button" className="plan-icon-button" onClick={() => shiftDate(1)} disabled={index === dates.length - 1 || !dates.length} aria-label="Next day"><ChevronRight size={18} /></button>
-        <button type="button" className="plan-calendar-switch" disabled={!dates.includes(today)} onClick={() => setFocusedDate(today)}>Today</button>
-        <button type="button" className="plan-calendar-switch" onClick={() => setView("calendar")} aria-label="Whole trip" title="Whole trip calendar"><CalendarDays size={18}/><span>Whole trip</span></button>
-      </section>
-
-      <div className="plan-layout">
-        <section className="plan-day-column" aria-labelledby="focused-day-heading">
-          <div className="plan-day-heading">
-            <div className="plan-day-title">
-              <h1 id="focused-day-heading">{date ? longDate(date) : "Choose a day"}</h1>
-              <p>{summary.cities.length ? summary.cities.join(" · ") : "No city stay assigned"}</p>
+        {dates.length > 0 && (
+          <div className="plan-date-nav">
+            <div className="plan-date-list" ref={dayStrip} role="group" aria-label="Trip dates">
+              {dates.map(day => (
+                <button type="button" key={day} ref={day === date ? currentDay : undefined}
+                  className="plan-date" aria-label={shortDate(day)} title={longDate(day)}
+                  aria-current={day === date && level !== "trip" ? "date" : undefined}
+                  onClick={() => selectDate(day)}>
+                  <span>{weekday(day)}</span><strong>{shortDate(day)}</strong>
+                </button>
+              ))}
             </div>
-            <div className={`plan-capacity${summary.knownMinutes > 720 ? " is-over" : ""}`} title="Known bookings and activities within 09:00–21:00, plus unscheduled visit and journey durations.">
-              <strong>{summary.knownMinutes > 720 ? `+${summary.knownMinutes - 720} min` : `Up to ${hoursLabel(summary.remainingMinutes)}`}</strong>
-              <span>{summary.knownMinutes > 720 ? "over the 09:00–21:00 window" : "unallocated · 09:00–21:00"}</span>
-            </div>
+            <button type="button" className="plan-control" disabled={!dates.includes(today)} onClick={() => selectDate(today)}>
+              Today
+            </button>
           </div>
-
-          <div className="plan-commitments">
-            <div className="plan-section-head"><span>Commitments</span><div className="plan-commitment-tools"><button type="button" className="plan-booking-link" onClick={()=>setJourneysOpen(true)}>Journeys</button><button type="button" className="plan-booking-link" onClick={()=>setBookingsOpen(true)}>Bookings</button></div></div>
-            {currentStays.map((stay) => <div className="plan-commitment plan-stay-commitment" key={stay.id}><span className="plan-commitment-icon"><Hotel size={15} /></span><span className="plan-commitment-copy"><strong>{stay.name || `Stay in ${stay.city}`}</strong><small>Planned stay · {stay.city}</small></span></div>)}
-            {summary.travelLegs.map(leg => {
-              const mode = journeyMode(leg.mode);
-              return (
-                <div className="plan-commitment plan-travel-commitment" key={leg.id}>
-                  <span className="plan-commitment-icon"><TrainFront size={15} /></span>
-                  <span className="plan-commitment-copy">
-                    <button type="button" className="plan-booking-link" onClick={() => setTravelDraft({ leg, isNew: false })}>
-                      {leg.from} → {leg.to}
-                    </button>
-                    <small>{leg.mode || "Travel"} · {durationLabel(leg.durationMinutes)}{leg.estimated ? " · estimated" : ""}</small>
-                  </span>
-                  {(mode || !leg.mode?.trim()) && leg.from.trim() && leg.to.trim() && (
-                    <a className="plan-directions" href={directionsUrl(leg.from, leg.to, mode)}
-                      target="_blank" rel="noopener noreferrer"
-                      aria-label={`Open directions from ${leg.from} to ${leg.to} in Google Maps`}>
-                      Google Maps <ExternalLink size={13} aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
-              );
-            })}
-            {dateBookings.map((booking) => <Commitment booking={booking} date={date} timeZone={snapshot.trip.timeZone} onEdit={()=>setBookingDraft({booking,isNew:false})} key={booking.id} />)}
-            {(summary.accommodationCovered || (date >= (snapshot.trip.arrival?.date || snapshot.trip.startDate) && date < (snapshot.trip.departure?.date || snapshot.trip.endDate))) && <p className={`plan-lodging-status${summary.accommodationCovered ? " is-covered" : ""}`}>
-              <Hotel size={13} /> {summary.accommodationCovered ? "Confirmed accommodation covers this night" : `No confirmed accommodation for the night of ${shortDate(date)}`}
-              {!summary.accommodationCovered && onAddAccommodation && <MutationButton type="button" onClick={()=>onAddAccommodation(date,currentStays[0]?.city || summary.cities[0] || "")}>Add accommodation</MutationButton>}
-            </p>}
-            {!currentStays.length && !summary.travelLegs.length && !dateBookings.length && <p className="plan-empty">Nothing committed for this day yet.</p>}
-          </div>
-
-          <div className="plan-activities">
-            <div className="plan-section-head"><span>Activities</span><small>{summary.activities.length} planned</small></div>
-            {summary.activities.map((activity) => <ActivityRow key={activity.id} activity={activity} place={snapshot.places.find((place) => place.id === activity.placeId)} update={update} remove={() => removeActivity(activity.id)} />)}
-            {!summary.activities.length && <p className="plan-empty">Add a saved place to begin shaping this day.</p>}
-            {summary.overlaps&&<p className="plan-conflict" role="status">Overlapping: {summary.conflicts.join(", ")}</p>}
-            <details className="plan-time-details"><summary><Clock3 size={13}/> Time estimate{summary.unknownDurations ? ` · ${summary.unknownDurations} durations unknown` : ""}</summary><p>Uses the 09:00–21:00 planning window. Meals and unrecorded local travel still need room.</p>{summary.calculationNotes.map((note,index)=><p key={index}>{note}</p>)}</details>
-          </div>
-        </section>
-
-        <aside className="plan-places-column" aria-labelledby="saved-places-heading">
-          <div className="plan-places-heading">
-            <div><h2 id="saved-places-heading">Add to this day</h2></div>
-            <span className="plan-place-count">{selectedPlaces.length}</span>
-          </div>
-          <div className="plan-city-filter" role="tablist" aria-label="Saved place city">
-            <button type="button" role="tab" className={!placeCity ? "is-active" : ""} onClick={() => setPlaceCity(null)} aria-selected={!placeCity}>All cities</button>
-            {shownCities.map((cityName) => <button type="button" role="tab" key={cityName} className={placeCity === cityName ? "is-active" : ""} onClick={() => setPlaceCity(cityName)} aria-selected={placeCity === cityName}>{cityName}</button>)}
-          </div>
-          <div className="plan-place-list">
-            {selectedPlaces.map((place) => {
-              const scheduled = scheduledIds.has(place.id);
-              return <article className={`plan-place-row${place.selected ? " is-selected" : ""}${photoFor(place).photo?.url ? "" : " no-photo"}`} key={place.id}>
-                {photoFor(place).photo?.url && <PlacePhoto place={place} className="plan-place-photo" />}
-                <div className="plan-place-copy">
-                  <div className="plan-place-title"><button type="button" className="plan-place-detail-link" onClick={()=>setDetailPlace(place)}>{place.name}</button><MutationButton type="button" className={`plan-add-icon${scheduled ? " is-added" : ""}`} aria-label={scheduled ? `Remove ${place.name} from ${shortDate(date)}` : `Add ${place.name} to ${shortDate(date)}`} title={scheduled ? "Remove from this day" : "Add to this day"} aria-pressed={scheduled} onClick={()=>scheduled ? update(current=>({...current,activities:current.activities.filter(activity=>!(activity.placeId===place.id && activity.date===date && activity.status!=="cancelled"))})) : addToDay(place)}>{scheduled ? <Check size={18}/> : <Plus size={18}/>}</MutationButton></div>
-                  <span className="plan-place-meta"><MapPin size={12} />{place.city}{place.area ? ` · ${place.area}` : ""} · {durationLabel(place.durationMinutes)}</span>
-                  <p>{placeCopy(place)}</p>
-
-                </div>
-              </article>;
-            })}
-            {!selectedPlaces.length && <p className="plan-empty">No saved places in this city yet.</p>}
-          </div>
-        </aside>
+        )}
       </div>
+
+      {level !== "trip" && (
+        <header className="plan-day-heading">
+          <div className="plan-day-title">
+            <h1>{date ? longDate(date) : "Choose a day"}</h1>
+            {date && <p className={summary.knownMinutes > 720 ? "plan-capacity is-over" : "plan-capacity"}>
+              {summary.knownMinutes > 720
+                ? `${summary.knownMinutes - 720} min over the 09:00 to 21:00 window`
+                : `Up to ${hoursLabel(summary.remainingMinutes)} free between 09:00 and 21:00`}
+            </p>}
+          </div>
+          <button type="button" className="plan-control" ref={pickerToggle} disabled={!date} aria-expanded={pickerOpen} aria-controls={pickerOpen ? pickerId : undefined}
+            onClick={() => setPickerOpen(open => !open)}>
+            <Plus size={15} aria-hidden="true" /> Add stop
+          </button>
+        </header>
+      )}
+      {level !== "trip" && date && pickerOpen && (
+        <SavedPlacePicker id={pickerId} places={snapshot.places} city={city} scheduledIds={scheduledIds}
+          onAdd={place => { if (addToDay(place)) closePicker(); }}
+          onDetails={setDetailPlaceId} onClose={closePicker} />
+      )}
+      <RoutePanel snapshot={snapshot} workspace={workspace} onVisit={openVisit} onStays={id => setStayEditor({ id })}
+        onJourney={openJourney} onDetails={place => setDetailPlaceId(place.id)}
+        onMove={(id, direction) => update(current => moveDayStop(current, date, id, direction))}
+        onRemove={id => update(current => ({ ...current, activities: current.activities.filter(activity => activity.id !== id) }))}
+        onUpdate={(id, patch) => update(current => ({
+          ...current, activities: current.activities.map(activity => activity.id === id ? { ...activity, ...patch } : activity),
+        }))} />
+
+      {level !== "trip" && <>
+        {summary.overlaps && <p className="plan-conflict" role="status">Overlapping: {summary.conflicts.join(", ")}</p>}
+        {date && <details className="plan-time-details">
+          <summary><Clock3 size={14} aria-hidden="true" /> Time estimate{summary.unknownDurations ? `, ${summary.unknownDurations} durations unknown` : ""}</summary>
+          <p>Meals and unrecorded local travel still need time in the 09:00 to 21:00 planning window.</p>
+          {summary.calculationNotes.map((note, index) => <p key={index}>{note}</p>)}
+        </details>}
+        <section className="plan-commitments" aria-label="Commitments">
+          <div className="plan-section-head">
+            <h2>Commitments</h2>
+            <div className="plan-commitment-tools">
+              <button type="button" className="plan-booking-link" onClick={() => setJourneysOpen(true)}>Journeys</button>
+              <button type="button" className="plan-booking-link" onClick={() => setBookingsOpen(true)}>Bookings</button>
+            </div>
+          </div>
+          {currentStays.map(stay => (
+            <div className="plan-commitment plan-stay-commitment" key={stay.id}>
+              <span className="plan-commitment-icon"><Hotel size={15} aria-hidden="true" /></span>
+              <span className="plan-commitment-copy">
+                <button type="button" className="plan-booking-link" title={stay.name || stay.city}
+                  onClick={() => setStayEditor({ id: stay.id })}>{stay.name || `Stay in ${stay.city}`}</button>
+              </span>
+            </div>
+          ))}
+          {summary.travelLegs.map(leg => {
+            const mode = journeyMode(leg.mode);
+            return (
+              <div className="plan-commitment" key={leg.id}>
+                <span className="plan-commitment-icon"><TrainFront size={15} aria-hidden="true" /></span>
+                <span className="plan-commitment-copy">
+                  <button type="button" className="plan-booking-link" onClick={() => openJourney(leg)}>{leg.from} to {leg.to}</button>
+                  <small>{leg.mode || "Travel"}, {durationLabel(leg.durationMinutes)}{leg.estimated ? ", estimated" : ""}</small>
+                </span>
+                {(mode || !leg.mode?.trim()) && leg.from.trim() && leg.to.trim() && (
+                  <a className="route-panel-link" href={directionsUrl(leg.from, leg.to, mode)}
+                    target="_blank" rel="noreferrer" aria-label={`Open directions from ${leg.from} to ${leg.to} in Google Maps`}>
+                    Google Maps <ExternalLink size={12} aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            );
+          })}
+          {summary.bookings.map(booking => (
+            <Commitment key={booking.id} booking={booking} date={date} timeZone={snapshot.trip.timeZone}
+              onEdit={() => setBookingDraft({ booking, isNew: false })} />
+          ))}
+          {(summary.accommodationCovered || (date >= (snapshot.trip.arrival?.date || snapshot.trip.startDate)
+            && date < (snapshot.trip.departure?.date || snapshot.trip.endDate))) && (
+            <div className="plan-lodging-status">
+              <span>{summary.accommodationCovered ? "Confirmed accommodation" : `No confirmed accommodation for ${shortDate(date)}`}</span>
+              {!summary.accommodationCovered && <MutationButton type="button" className="plan-control"
+                onClick={() => addBooking(date, currentStays[0]?.city || summary.cities[0])}>Add accommodation</MutationButton>}
+            </div>
+          )}
+          {!currentStays.length && !summary.travelLegs.length && !summary.bookings.length && (
+            <p className="plan-empty">No commitments for this day.</p>
+          )}
+        </section>
       </>}
-      {stayEditor && <StayEditor snapshot={snapshot} initialId={stayEditor.id} onClose={()=>setStayEditor(null)} onSave={stays=>{if(update(current=>({...current,stays})))setStayEditor(null);}}/>}
-      {bookingsOpen && <BookingsPanel snapshot={snapshot} onClose={()=>setBookingsOpen(false)} onEdit={booking=>setBookingDraft({booking,isNew:false})} onAdd={onAddAccommodation}/>}
-      {bookingDraft && <BookingEditor initial={bookingDraft.booking} isNew={bookingDraft.isNew} timeZone={snapshot.trip.timeZone} onClose={()=>setBookingDraft(null)} onSave={booking=>{if(update(current=>({...current,bookings:bookingDraft.isNew ? [...current.bookings,booking] : current.bookings.map(b=>b.id===booking.id?booking:b)})))setBookingDraft(null);}}/>}
-      {journeysOpen&&<JourneysPanel legs={snapshot.travelLegs} onClose={()=>setJourneysOpen(false)} onEdit={leg=>setTravelDraft({leg,isNew:false})} onAdd={()=>setTravelDraft({isNew:true,leg:{id:crypto.randomUUID(),date,from:summary.cities[0]||"",to:"",mode:"train",durationMinutes:null,estimated:true}})}/>}
-      {travelDraft&&<TravelEditor initial={travelDraft.leg} isNew={travelDraft.isNew} onClose={()=>setTravelDraft(null)} onSave={leg=>{if(update(current=>({...current,travelLegs:travelDraft.isNew?[...current.travelLegs,leg]:current.travelLegs.map(l=>l.id===leg.id?leg:l)})))setTravelDraft(null);}} onRemove={travelDraft.isNew?undefined:()=>{if(update(current=>({...current,travelLegs:current.travelLegs.filter(l=>l.id!==travelDraft.leg.id)})))setTravelDraft(null);}}/>}
-      {detailPlace&&<PlaceDetails place={detailPlace} scheduled={scheduledIds.has(detailPlace.id)} onClose={()=>setDetailPlace(null)} onAdd={()=>addToDay(detailPlace)}/>}
-    </main>
+
+      {calendarOpen && <CalendarDialog snapshot={snapshot} date={date} onClose={() => setCalendarOpen(false)}
+        onSelect={next => { selectDate(next); setCalendarOpen(false); }} />}
+      {stayEditor && <StayEditor snapshot={snapshot} initialId={stayEditor.id} onClose={() => setStayEditor(null)}
+        onSave={stays => { if (update(current => ({ ...current, stays }))) setStayEditor(null); }} />}
+      {bookingsOpen && <BookingsPanel snapshot={snapshot} onClose={() => setBookingsOpen(false)}
+        onEdit={booking => setBookingDraft({ booking, isNew: false })} onAdd={addBooking} />}
+      {bookingDraft && <BookingEditor initial={bookingDraft.booking} isNew={bookingDraft.isNew} timeZone={snapshot.trip.timeZone}
+        onClose={() => setBookingDraft(null)} onSave={booking => {
+          if (update(current => ({
+            ...current, bookings: bookingDraft.isNew
+              ? [...current.bookings, booking]
+              : current.bookings.map(item => item.id === booking.id ? booking : item),
+          }))) setBookingDraft(null);
+        }} />}
+      {journeysOpen && <JourneysPanel legs={snapshot.travelLegs} onClose={() => setJourneysOpen(false)} onEdit={openJourney}
+        onAdd={() => setTravelDraft({
+          isNew: true, leg: { id: crypto.randomUUID(), date, from: summary.cities[0] || "", to: "", mode: "train", durationMinutes: null, estimated: true },
+        })} />}
+      {travelDraft && <TravelEditor initial={travelDraft.leg} isNew={travelDraft.isNew} onClose={() => setTravelDraft(null)}
+        onSave={leg => {
+          if (update(current => ({
+            ...current, travelLegs: travelDraft.isNew
+              ? [...current.travelLegs, leg]
+              : current.travelLegs.map(item => item.id === leg.id ? leg : item),
+          }))) setTravelDraft(null);
+        }}
+        onRemove={travelDraft.isNew ? undefined : () => {
+          if (update(current => ({
+            ...current, travelLegs: current.travelLegs.filter(leg => leg.id !== travelDraft.leg.id),
+          }))) setTravelDraft(null);
+        }} />}
+      {detailPlace && <PlaceDetails key={detailPlace.id} place={detailPlace} scheduled={scheduledIds.has(detailPlace.id)}
+        onClose={closeDetails} onAdd={date ? () => {
+          if (addToDay(detailPlace)) {
+            closeDetails();
+            closePicker();
+            if (level === "trip") selectDate(date);
+          }
+        } : undefined} />}
+    </section>
   );
 }

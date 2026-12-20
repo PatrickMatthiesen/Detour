@@ -1,74 +1,60 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import maplibregl, { type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
-import type { RoutePoint } from "./route";
+import { useEffect, useId, useMemo, useRef } from "react";
+import maplibregl, { type GeoJSONSource } from "maplibre-gl";
+import { shortDate } from "../format";
+import type { RoutePoint, RouteVisit } from "./route";
 import {
   groupRouteVisits,
   longitudeNear,
-  routeBounds,
   routeLines,
   routePosition,
   type RoutePinGroup,
 } from "./route-map-geometry";
 import { placeRouteLabels, placeRoutePins } from "./route-map-labels";
-import "maplibre-gl/dist/maplibre-gl.css";
 import "./RouteMap.css";
 
 type RouteMapProps = {
-  points: RoutePoint[];
+  map: maplibregl.Map | null;
+  points: (RoutePoint & Partial<Pick<RouteVisit, "checkIn" | "checkOut">>)[];
   activeId: string | null;
   onSelect: (id: string) => void;
   scope: "trip" | "day";
+  visible: boolean;
+  fallback?: string;
+  revealKey?: number;
+  revealSelection?: boolean;
 };
 
 type RouteMarker = ReturnType<typeof makeMarker>;
-type MapStatus = "loading" | "ready" | "failed";
 
-const styleUrl = "https://tiles.openfreemap.org/styles/positron";
-const routeSource = "detour-planned-order";
-const labelObstacles = ".maplibregl-ctrl, .route-map-notice";
+export const routeSource = "detour-planned-order";
+const labelObstacles = ".maplibregl-ctrl, .dk-map-tools, .dk-map-key, .dk-location-error, .dk-map-notice, .route-map-legend";
 
-function subscribeToConnection(onChange: () => void) {
-  window.addEventListener("online", onChange);
-  window.addEventListener("offline", onChange);
-  return () => {
-    window.removeEventListener("online", onChange);
-    window.removeEventListener("offline", onChange);
-  };
-}
-
-function isOffline() {
-  return navigator.onLine === false;
-}
-
-function routeStyle(style: StyleSpecification): StyleSpecification {
-  return {
-    ...style,
-    // Keep the basemap quiet around the numbered stops. Positron draws road
-    // numbers and dense neighbourhood labels over the itinerary at city zoom.
-    layers: style.layers.filter(layer => !(layer.type === "symbol"
-      && (layer["source-layer"] === "transportation_name" || layer.id === "label_other")))
-    .map((layer) => {
-      const sourceLayer = "source-layer" in layer ? layer["source-layer"] : undefined;
-      if (layer.type === "symbol" && sourceLayer === "place") {
-        return { ...layer, paint: { ...layer.paint, "text-opacity": 0.62 } };
-      }
-      if (layer.type === "background") {
-        return { ...layer, paint: { ...layer.paint, "background-color": "#f5f1e8" } };
-      }
-      if (layer.type === "fill" && sourceLayer === "water") {
-        return { ...layer, paint: { ...layer.paint, "fill-color": "#bbd9e3" } };
-      }
-      const greenLandcover = sourceLayer === "landcover" && /grass|wood/.test(layer.id);
-      if (layer.type === "fill" && (sourceLayer === "park" || greenLandcover)) {
-        return { ...layer, paint: { ...layer.paint, "fill-color": "#d8e3cb" } };
-      }
-      if (layer.type === "line" && sourceLayer === "transportation" && layer.id.startsWith("highway")) {
-        const color = layer.id.includes("casing") ? "#e3dbca" : "#fffcf6";
-        return { ...layer, paint: { ...layer.paint, "line-color": color } };
-      }
-      return layer;
-    }),
-  };
+export function addRouteLayers(map: maplibregl.Map) {
+  map.addSource(routeSource, { type: "geojson", data: routeLines([]) });
+  map.addLayer({
+    id: routeSource + "-halo",
+    source: routeSource,
+    type: "line",
+    layout: { "line-cap": "round" },
+    paint: {
+      "line-color": "#fffaf1",
+      "line-width": 5,
+      "line-opacity": 0.85,
+      "line-dasharray": [1.2, 1.05],
+    },
+  }, "dk-dots");
+  map.addLayer({
+    id: routeSource,
+    source: routeSource,
+    type: "line",
+    layout: { "line-cap": "round" },
+    paint: {
+      "line-color": "#b9422e",
+      "line-width": 2.4,
+      "line-opacity": 0.9,
+      "line-dasharray": [2.5, 2.2],
+    },
+  }, "dk-dots");
 }
 
 function mapInsets({ clientWidth, clientHeight }: HTMLElement) {
@@ -94,18 +80,128 @@ function showMarker(map: maplibregl.Map, marker: RouteMarker): boolean {
   return true;
 }
 
+function positionVisitChooser(container: HTMLElement, trigger: HTMLButtonElement, chooser: HTMLElement) {
+  const bounds = container.getBoundingClientRect();
+  const pin = trigger.getBoundingClientRect();
+  const gap = 8;
+  const left = Math.max(bounds.left, 0) + gap;
+  const right = Math.min(bounds.right, window.innerWidth) - gap;
+  const top = Math.max(bounds.top, 0) + gap;
+  const attribution = container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect();
+  const bottom = Math.min(bounds.bottom, window.innerHeight, attribution?.height ? attribution.top : Infinity) - gap;
+
+  chooser.style.maxWidth = `${Math.max(0, right - left)}px`;
+  chooser.style.maxHeight = `${Math.max(0, Math.min(232, bottom - top))}px`;
+  const { offsetWidth, offsetHeight } = chooser;
+  const legend = container.parentElement?.querySelector(".route-map-legend")?.getBoundingClientRect();
+  const below = Math.min(bottom, legend?.top ?? bottom) - pin.bottom - gap;
+  const above = pin.top - gap - top;
+  const preferredTop = offsetHeight <= below || below > above
+    ? pin.bottom + gap
+    : pin.top - gap - offsetHeight;
+  const preferredLeft = (pin.left + pin.right - offsetWidth) / 2;
+  chooser.style.left = `${Math.max(left, Math.min(preferredLeft, right - offsetWidth)) - bounds.left}px`;
+  chooser.style.top = `${Math.max(top, Math.min(preferredTop, bottom - offsetHeight)) - bounds.top}px`;
+}
+
+function openVisitChooser(
+  map: maplibregl.Map,
+  trigger: HTMLButtonElement,
+  id: string,
+  visits: RoutePinGroup["visits"],
+  name: string,
+  activeId: string | null,
+  select: (id: string) => void,
+  onClose: (restoreFocus: boolean) => void,
+) {
+  const chooser = document.createElement("div");
+  chooser.className = "route-map-visit-chooser";
+  chooser.id = id;
+  chooser.setAttribute("role", "dialog");
+  chooser.setAttribute("aria-label", `Visits at ${name}`);
+
+  const options = visits.map(({ id: visitId, number, name, checkIn, checkOut }) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "route-map-visit-option";
+    const badge = document.createElement("span");
+    badge.className = "route-map-number";
+    badge.textContent = String(number);
+    const details = document.createElement("span");
+    details.className = "route-map-visit-details";
+    details.textContent = name;
+    const dates = [checkIn, checkOut].filter((date): date is string => !!date)
+      .map((date) => Number.isFinite(Date.parse(`${date.slice(0, 10)}T12:00:00Z`)) ? shortDate(date) : date);
+    if (dates.length) {
+      const dateLabel = document.createElement("small");
+      dateLabel.textContent = dates.join(" to ");
+      details.append(dateLabel);
+    }
+    option.append(badge, details);
+    option.addEventListener("click", () => {
+      dismiss(true);
+      select(visitId);
+    });
+    chooser.append(option);
+    return { option, visitId };
+  });
+  const setActive = (selectedId: string | null) => {
+    options.forEach(({ option, visitId }) => option.setAttribute("aria-current", String(visitId === selectedId)));
+  };
+  const dismissOutside = (event: Event) => {
+    if (event.target !== trigger && !trigger.contains(event.target as Node)
+      && !chooser.contains(event.target as Node)) dismiss();
+  };
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    dismiss(true);
+  };
+  const dismissOnMove = () => dismiss(chooser.contains(document.activeElement));
+  const subscriptions = [map.on("movestart", dismissOnMove), map.on("resize", dismissOnMove)];
+
+  function dismiss(restoreFocus = false) {
+    document.removeEventListener("pointerdown", dismissOutside, true);
+    document.removeEventListener("focusin", dismissOutside);
+    document.removeEventListener("keydown", escape, true);
+    subscriptions.forEach((subscription) => subscription.unsubscribe());
+    chooser.remove();
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.removeAttribute("aria-controls");
+    onClose(restoreFocus);
+  }
+
+  const container = map.getContainer();
+  container.append(chooser);
+  positionVisitChooser(container, trigger, chooser);
+  setActive(activeId);
+  trigger.setAttribute("aria-controls", id);
+  trigger.setAttribute("aria-expanded", "true");
+  document.addEventListener("pointerdown", dismissOutside, true);
+  document.addEventListener("focusin", dismissOutside);
+  document.addEventListener("keydown", escape, true);
+  options[0].option.focus({ preventScroll: true });
+  return { dismiss, setActive };
+}
+
 function makeMarker(
   map: maplibregl.Map,
   group: RoutePinGroup,
+  scope: "trip" | "day",
+  chooserId: string,
   select: (id: string) => void,
   reveal: () => void,
   layout: () => void,
 ) {
   const element = document.createElement("div");
+  const repeatedVisit = scope === "trip" && group.visits.length > 1;
+  const pinVisits = repeatedVisit ? group.visits.slice(0, 1) : group.visits;
   element.className = "route-map-marker";
   element.setAttribute("role", "group");
-  element.setAttribute("aria-label", group.visits.length > 1 ? "Stops at this location" : "Route stop");
-  element.style.setProperty("--route-map-columns", String(Math.min(group.visits.length, 4)));
+  element.setAttribute("aria-label", repeatedVisit ? "Planned visits at this location"
+    : group.visits.length > 1 ? "Planned stops at this location" : "Planned stop");
+  element.style.setProperty("--route-map-columns", String(Math.min(pinVisits.length, 4)));
 
   const label = document.createElement("span");
   label.className = "route-map-marker-name";
@@ -116,20 +212,46 @@ function makeMarker(
   let hoveredName: string | undefined;
   let focusedName: string | undefined;
   let isActive = false;
+  let selectedId: string | null = null;
+  let representative = group.visits[0];
+  let chooser: ReturnType<typeof openVisitChooser> | undefined;
+  let restoringFocus = false;
   const updateName = () => {
     const name = hoveredName ?? focusedName ?? activeName;
     if (label.textContent !== name) label.textContent = name;
   };
-  const buttons = group.visits.map(({ id, name, number }) => {
+  const buttons = pinVisits.map(({ id, name, number }) => {
     const button = document.createElement("button");
     button.className = "route-map-number";
     button.type = "button";
-    button.textContent = String(number);
-    button.setAttribute("aria-label", `Stop ${number}, ${name}`);
-    button.setAttribute("aria-pressed", "false");
-    button.addEventListener("click", () => select(id));
+    if (repeatedVisit) {
+      button.classList.add("route-map-number-repeated");
+      button.setAttribute("aria-haspopup", "dialog");
+      button.setAttribute("aria-expanded", "false");
+    } else {
+      button.textContent = String(number);
+      button.setAttribute("aria-label", `${scope === "trip" ? "Visit" : "Stop"} ${number}, ${name}`);
+      button.setAttribute("aria-pressed", "false");
+    }
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!repeatedVisit) {
+        select(id);
+      } else if (chooser) {
+        chooser.dismiss(true);
+      } else {
+        chooser = openVisitChooser(map, button, chooserId, group.visits, representative.name, selectedId, select,
+          (restoreFocus) => {
+            chooser = undefined;
+            if (!restoreFocus) return;
+            restoringFocus = true;
+            button.focus({ preventScroll: true });
+            restoringFocus = false;
+          });
+      }
+    });
     button.addEventListener("pointerenter", () => {
-      hoveredName = name;
+      hoveredName = repeatedVisit ? representative.name : name;
       updateName();
       layout();
     });
@@ -139,10 +261,10 @@ function makeMarker(
       layout();
     });
     button.addEventListener("focus", () => {
-      focusedName = name;
+      focusedName = repeatedVisit ? representative.name : name;
       updateName();
       layout();
-      if (button.matches(":focus-visible")) reveal();
+      if (!restoringFocus && button.matches(":focus-visible")) reveal();
     });
     button.addEventListener("blur", () => {
       focusedName = undefined;
@@ -152,6 +274,14 @@ function makeMarker(
     element.append(button);
     return button;
   });
+  const repeatedNumber = document.createTextNode("");
+  if (repeatedVisit) {
+    const more = document.createElement("span");
+    more.className = "route-map-more";
+    more.textContent = `+${group.visits.length - 1}`;
+    more.setAttribute("aria-hidden", "true");
+    buttons[0].append(repeatedNumber, more);
+  }
   element.append(label);
 
   const marker = new maplibregl.Marker({ element, subpixelPositioning: true })
@@ -167,15 +297,32 @@ function makeMarker(
       return hoveredName !== undefined ? 1 : 0;
     },
     setActive(id: string | null) {
+      selectedId = id;
       const index = group.visits.findIndex((visit) => visit.id === id);
       isActive = index >= 0;
-      activeName = group.visits[index]?.name ?? group.visits[0].name;
+      representative = group.visits[index] ?? group.visits[0];
+      activeName = representative.name;
+      if (repeatedVisit) {
+        if (hoveredName !== undefined) hoveredName = activeName;
+        if (focusedName !== undefined) focusedName = activeName;
+        repeatedNumber.data = String(representative.number);
+        const more = group.visits.length - 1;
+        buttons[0].setAttribute("aria-label",
+          `Visit ${representative.number}, ${activeName}, ${more} additional ${more === 1 ? "visit" : "visits"}`);
+        buttons[0].setAttribute("aria-current", String(isActive));
+        chooser?.setActive(id);
+      } else {
+        buttons.forEach((button, buttonIndex) => {
+          button.setAttribute("aria-pressed", String(buttonIndex === index));
+        });
+      }
       updateName();
       element.classList.toggle("is-active", isActive);
-      buttons.forEach((button, buttonIndex) => {
-        button.setAttribute("aria-pressed", String(buttonIndex === index));
-      });
       return isActive;
+    },
+    remove() {
+      chooser?.dismiss();
+      marker.remove();
     },
     setOffset(x: number, y: number) {
       if (x === offset[0] && y === offset[1]) return;
@@ -208,177 +355,50 @@ function layoutMarkers(map: maplibregl.Map, markers: RouteMarker[], obstacles: N
     height: label.offsetHeight,
     priority: labelPriority,
   })), blocked, viewport);
-  markers.forEach(({ label, setOffset }, index) => {
+  markers.forEach(({ element, label, setOffset }, index) => {
     const pin = pins[index];
     setOffset(pin.x - projected[index].x, pin.y - projected[index].y);
     const placement = placements[index];
     label.style.visibility = placement ? "visible" : "hidden";
+    const dx = placement ? placement.x - pin.x : 0;
+    const dy = placement ? placement.y - pin.y : 0;
+    // A shifted name can sit closer to its neighbor than its own button.
+    const diagonal = Math.abs(dx) > 8 && Math.abs(dy) > 8;
+    element.style.setProperty("--route-map-stem", diagonal ? `${Math.hypot(dx, dy)}px` : "0px");
     if (!placement) return;
-    label.style.setProperty("--route-map-label-x", `${placement.x - pin.x}px`);
-    label.style.setProperty("--route-map-label-y", `${placement.y - pin.y}px`);
+    if (diagonal) element.style.setProperty("--route-map-angle", `${Math.atan2(dy, dx)}rad`);
+    label.style.setProperty("--route-map-label-x", `${dx}px`);
+    label.style.setProperty("--route-map-label-y", `${dy}px`);
   });
 }
 
-export default function RouteMap({ points, activeId, onSelect, scope }: RouteMapProps) {
-  const section = useRef<HTMLElement>(null);
-  const host = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
+export default function RouteMap({
+  map, points, activeId, onSelect, scope, visible, fallback, revealKey, revealSelection,
+}: RouteMapProps) {
+  const chooserId = useId();
   const markersRef = useRef<RouteMarker[]>([]);
   const layoutRef = useRef<(() => void) | null>(null);
-  const isOverview = useRef(true);
-  const fittedKey = useRef<string | null>(null);
-  const [status, setStatus] = useState<MapStatus>("loading");
-  const [tileError, setTileError] = useState(false);
+  const lastRevealKey = useRef(revealKey);
+  const latest = useRef(onSelect);
+  latest.current = onSelect;
 
   const visits = useMemo(() => points.map((point, index) => ({ ...point, number: index + 1 })), [points]);
   const groups = useMemo(() => groupRouteVisits(visits), [visits]);
-  const bounds = useMemo(() => routeBounds(groups), [groups]);
-  const lines = useMemo(() => routeLines(points), [points]);
-  const fitKey = bounds ? `${scope}:${groups.map(({ coordinates }) => coordinates.join(",")).sort().join("|")}` : null;
-  const latest = useRef({ onSelect, bounds, fitKey, scope, lines });
-  latest.current = { onSelect, bounds, fitKey, scope, lines };
-  const hasLocations = groups.length > 0;
-  const offline = useSyncExternalStore(subscribeToConnection, isOffline);
-  const canLoadMap = hasLocations && !offline;
-
-  function fitRoute(map: maplibregl.Map) {
-    const { bounds, fitKey, scope } = latest.current;
-    const container = map.getContainer();
-    if (!bounds || !container.clientWidth || !container.clientHeight) return;
-    const maxZoom = scope === "day" ? 14 : 9;
-    const [southwest, northeast] = bounds;
-    if (southwest[0] === northeast[0] && southwest[1] === northeast[1]) {
-      map.jumpTo({ center: southwest, zoom: maxZoom });
-    } else {
-      map.fitBounds(bounds, { padding: mapInsets(container), maxZoom, duration: 0 });
-    }
-    fittedKey.current = fitKey;
-    isOverview.current = true;
-  }
+  const lines = useMemo(() => routeLines(visible ? points : []), [points, visible]);
 
   useEffect(() => {
-    setStatus("loading");
-    setTileError(false);
-    const container = host.current;
-    if (!container || !canLoadMap) return;
-    fittedKey.current = null;
-    isOverview.current = true;
-
-    let map: maplibregl.Map;
-    try {
-      map = new maplibregl.Map({
-        container,
-        attributionControl: { compact: true },
-        dragRotate: false,
-        touchPitch: false,
-        maxPitch: 0,
-        cooperativeGestures: true,
-      });
-    } catch {
-      setStatus("failed");
-      return;
-    }
-    mapRef.current = map;
-    map.touchZoomRotate.disableRotation();
-    map.keyboard.disableRotation();
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-    map.getCanvas().setAttribute("aria-label", "Interactive route map");
-
-    let styleReceived = false;
-    let basemapLoaded = false;
-    let firstRender = false;
-    const timeout = window.setTimeout(() => setStatus("failed"), 15000);
-    map.on("error", (event) => {
-      if (!styleReceived) setStatus("failed");
-      else if ("sourceId" in event && event.sourceId !== routeSource) setTileError(true);
-    });
-    map.on("sourcedata", (event) => {
-      if (event.sourceId !== routeSource && event.tile) basemapLoaded = true;
-    });
-    map.on("webglcontextlost", () => setStatus("failed"));
-    map.on("webglcontextrestored", () => {
-      if (basemapLoaded) setStatus(firstRender ? "ready" : "loading");
-    });
-    map.on("load", () => {
-      firstRender = true;
-      window.clearTimeout(timeout);
-      setStatus(basemapLoaded ? "ready" : "failed");
-    });
-    map.on("movestart", (event) => {
-      if (event.originalEvent) isOverview.current = false;
-    });
-    const resize = new ResizeObserver(() => map.resize());
-    resize.observe(container);
-    map.on("resize", () => {
-      if (isOverview.current) fitRoute(map);
-    });
-
-    fitRoute(map);
-    map.setStyle(styleUrl, {
-      transformStyle: (_, style) => {
-        styleReceived = true;
-        const styled = routeStyle(style);
-        styled.sources = {
-          ...styled.sources,
-          [routeSource]: { type: "geojson", data: latest.current.lines, tolerance: 0.15 },
-        };
-        styled.layers.push(
-          {
-            id: `${routeSource}-halo`,
-            source: routeSource,
-            type: "line",
-            layout: { "line-cap": "round" },
-            paint: {
-              "line-color": "#fffaf1",
-              "line-width": 5,
-              "line-opacity": 0.85,
-              "line-dasharray": [1.2, 1.05],
-            },
-          },
-          {
-            id: routeSource,
-            source: routeSource,
-            type: "line",
-            layout: { "line-cap": "round" },
-            paint: {
-              "line-color": "#b9422e",
-              "line-width": 2.4,
-              "line-opacity": 0.9,
-              "line-dasharray": [2.5, 2.2],
-            },
-          },
-        );
-        return styled;
-      },
-    });
-    return () => {
-      window.clearTimeout(timeout);
-      resize.disconnect();
-      map.remove();
-      mapRef.current = null;
-    };
-  }, [canLoadMap]);
+    map?.getSource<GeoJSONSource>(routeSource)?.setData(lines);
+  }, [map, lines]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !fitKey || fittedKey.current === fitKey) return;
-    fitRoute(map);
-  }, [fitKey]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || status !== "ready") return;
-    map.getSource<GeoJSONSource>(routeSource)?.setData(lines);
-  }, [lines, status]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !section.current || status !== "ready") return;
-    const obstacles = section.current.querySelectorAll(labelObstacles);
-    const layout = () => layoutMarkers(map, markers, obstacles);
-    const markers = groups.map((group) => {
-      const entry: RouteMarker = makeMarker(map, group, (id) => latest.current.onSelect(id), () => {
-        if (showMarker(map, entry)) isOverview.current = false;
+    if (!map || !visible || fallback || !groups.length) return;
+    const container = map.getContainer().parentElement;
+    if (!container) return;
+    const obstacles = () => container.querySelectorAll(labelObstacles);
+    const layout = () => layoutMarkers(map, markers, obstacles());
+    const markers = groups.map((group, index) => {
+      const entry: RouteMarker = makeMarker(map, group, scope, `${chooserId}-visits-${index}`, (id) => latest.current(id), () => {
+        showMarker(map, entry);
       }, layout);
       return entry;
     });
@@ -387,65 +407,71 @@ export default function RouteMap({ points, activeId, onSelect, scope }: RouteMap
     const move = map.on("move", layout);
     const resize = map.on("resize", layout);
     const measure = new ResizeObserver(layout);
-    obstacles.forEach((element) => measure.observe(element));
+    const observeObstacles = () => obstacles().forEach((element) => measure.observe(element));
+    observeObstacles();
+    const watchControls = new MutationObserver(() => {
+      observeObstacles();
+      layout();
+    });
+    watchControls.observe(container, { childList: true });
     markers.forEach(({ element, label }) => {
       measure.observe(element);
       measure.observe(label);
     });
     layout();
     return () => {
+      watchControls.disconnect();
       measure.disconnect();
       move.unsubscribe();
       resize.unsubscribe();
-      markers.forEach(({ marker }) => marker.remove());
+      markers.forEach(({ remove }) => remove());
       markersRef.current = [];
       layoutRef.current = null;
     };
-  }, [canLoadMap, groups, status]);
+  }, [map, visible, fallback, groups, scope, chooserId]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || status !== "ready") return;
     let activeMarker: RouteMarker | undefined;
     for (const marker of markersRef.current) {
       if (marker.setActive(activeId)) activeMarker = marker;
     }
     layoutRef.current?.();
-    if (activeMarker && showMarker(map, activeMarker)) isOverview.current = false;
-  }, [activeId, groups, status]);
+    if (!revealSelection || revealKey === lastRevealKey.current) return;
+    lastRevealKey.current = revealKey;
+    if (map && activeMarker) showMarker(map, activeMarker);
+  }, [map, activeId, groups, revealKey, revealSelection, visible, fallback, scope]);
 
+  if (!visible) return null;
   const missingCount = visits.filter((visit) => !routePosition(visit.coordinates)).length;
-  const showFallback = !canLoadMap || status === "failed";
-  const unavailable = offline ? "Map unavailable offline." : "Map unavailable.";
-  const notice = status === "loading" ? "Loading map…" : tileError ? "Some map details are unavailable." : null;
+
+  if (fallback) {
+    return (
+      <div className="route-map-fallback">
+        <p role="status">{fallback}</p>
+        {visits.length > 0 && (
+          <ol aria-label={scope === "trip" ? "Planned city visits" : "Planned stops"}>
+            {visits.map(({ id, name, number }) => (
+              <li key={id}>
+                <button type="button" className="route-map-fallback-stop" aria-pressed={id === activeId} onClick={() => onSelect(id)}>
+                  <span className="route-map-number">{number}</span>{name}
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <section ref={section} className="route-map" aria-label={scope === "trip" ? "Trip route map" : "Day route map"}>
-      {canLoadMap && <div ref={host} className="route-map-canvas" hidden={showFallback} />}
-      {showFallback ? (
-        <div className="route-map-fallback">
-          <p role="status">{hasLocations ? unavailable : visits.length ? "These stops have no map locations." : "No stops planned."}</p>
-          {visits.length > 0 && (
-            <ol aria-label="Planned stops">
-              {visits.map(({ id, name, number }) => (
-                <li key={id}>
-                  <button type="button" className="route-map-fallback-stop" aria-pressed={id === activeId} onClick={() => onSelect(id)}>
-                    <span className="route-map-number">{number}</span>{name}
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-      ) : (
+    <div className="route-map-legend">
+      {visits.length ? (
         <>
-          <p className="route-map-notice" role="status" hidden={!notice}>{notice}</p>
-          <div className="route-map-legend">
-            <span className="route-map-dash" aria-hidden="true" />
-            <p><strong>Planned order only</strong>{scope === "trip" && <span>Approximate city centers</span>}</p>
-            {missingCount > 0 && <p className="route-map-missing">{missingCount} {missingCount === 1 ? "stop" : "stops"} without a map location.</p>}
-          </div>
+          <span className="route-map-dash" aria-hidden="true" />
+          <p><strong>Planned order only</strong>{scope === "trip" && <span>Approximate city centers</span>}</p>
+          {missingCount > 0 && <p className="route-map-missing">{missingCount} {missingCount === 1 ? "stop" : "stops"} without a map location.</p>}
         </>
-      )}
-    </section>
+      ) : <p>{scope === "trip" ? "No city visits planned." : "No stops planned for this day."}</p>}
+    </div>
   );
 }

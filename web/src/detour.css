@@ -3,12 +3,13 @@
 .detour-nav {height:58px;display:flex;align-items:center;gap:24px;padding:0 20px;background:var(--color-paper);border-bottom:1px solid var(--color-hairline);}
 .detour-brand {display:flex;align-items:center;gap:8px;color:var(--color-vermilion-ink)!important;font-weight:800;font-size:18px;text-decoration:none;}
 .detour-icon {display:inline-block;flex-shrink:0;object-fit:contain;border-radius:22%;vertical-align:middle;}
-.detour-trip {font-size:13px;display:flex;gap:12px;align-items:center;}
-.detour-trip small {font-size:12px;color:var(--color-muted);}
+.detour-trip {font-size:13px;display:flex;gap:12px;align-items:center;min-width:0;}
+.detour-trip span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.detour-trip small {font-size:12px;color:var(--color-muted);white-space:nowrap;}
 .detour-nav nav {display:flex;flex-direction:row;gap:5px;margin-left:0;padding-left:16px;border-left:1px solid var(--color-hairline);}
 .detour-nav nav a {padding:8px 14px;text-decoration:none;font-size:14px;color:var(--color-muted);border-radius:var(--radius-sm);}
 .detour-nav nav a[aria-current="page"] {background:var(--color-vermilion-soft);color:var(--color-vermilion-ink);}
-.detour-account {margin-left:0;}
+.detour-nav .detour-account {font-size:13px;white-space:nowrap;min-height:40px;}
 .detour-offline-button {margin-left:auto;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;flex-shrink:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--color-muted);cursor:pointer;}
 .detour-offline-button:hover {background:var(--color-hairline);}
 .detour-offline-button {opacity:1;transition:opacity .6s ease;}
@@ -19,14 +20,34 @@
 @keyframes offline-download {0%,100% {transform:translateY(-2px);opacity:.85;} 50% {transform:translateY(2px);opacity:1;}}
 @media(prefers-reduced-motion:reduce){.detour-offline-button {transition:none;}.detour-offline-button.is-downloading svg {animation:none;}}
 .detour-offline-button:focus-visible {outline:2px solid var(--color-vermilion-ink);outline-offset:2px;}
-.detour-app .d4-page {grid-template-rows:58px minmax(0,1fr) auto;}
+/* The expanded drawer's collapse button projects 32px into the map. */
+@media(min-width:641px) {
+  .d4-drawer-workspace:not(.is-collapsed) .dk-map-tools {
+    left:42px;
+    max-width:calc(100% - 100px);
+  }
+}
 .detour-save-error {position:fixed;top:68px;left:50%;width:min(720px,calc(100% - 32px));transform:translateX(-50%);z-index:30;background:var(--color-gold-soft);border:1px solid #d0aa71;border-radius:var(--radius-md);padding:12px 16px;font-size:14px;box-shadow:0 5px 18px rgba(39,53,53,.12);}
 .detour-save-error button {margin-left:12px;text-decoration:underline;}
-.detour-plan-shell {min-height:100vh;}
 .d4-head-actions {display:flex;align-items:center;gap:8px;}
 .d4-head-actions > button {display:inline-flex;align-items:center;gap:5px;}
 .d4-head-actions button,.d4-edit-place {font-size:12px;border:1px solid var(--color-hairline);border-radius:var(--radius-sm);background:var(--color-white);padding:5px 8px;}
-@media(max-width:640px){.detour-nav {gap:10px;padding:0 12px;}.detour-trip {display:none;}.detour-nav nav {margin-left:auto;padding-left:0;border-left:0;}.detour-nav nav a {padding:8px 10px;}.detour-account {margin-left:0;}}
+@media(max-width:820px) {
+  .detour-nav {gap:10px;padding:0 12px;}
+  .detour-trip {display:none;}
+  .detour-nav nav {margin-left:auto;padding-left:0;border-left:0;}
+  .detour-nav nav a {padding:10px;}
+}
+@media(max-width:480px) {
+  .detour-nav {gap:4px;padding:0 8px;}
+  .detour-nav nav {gap:1px;}
+  .detour-nav nav a {padding:11px 7px;}
+  .detour-nav:has(.detour-account) .detour-brand span {display:none;}
+}
+@media(max-width:370px) {
+  .detour-brand span {display:none;}
+  .detour-nav nav a {padding-inline:5px;font-size:13px;}
+}
 
 /* The edit form can live in the browse drawer as a full-height, narrow view. */
 .edit-place-embedded {height:100%;min-height:0;overflow:hidden;background:var(--color-paper);}

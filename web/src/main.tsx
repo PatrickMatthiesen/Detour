@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -9,21 +9,19 @@ import {
   redirect,
   RouterProvider,
   useLocation,
+  useSearch,
 } from "@tanstack/react-router";
 import { logout } from "./api";
 import { Check, Download, WifiOff } from "lucide-react";
 import { LoginScreen } from "./LoginScreen";
 import { DetourIcon } from "./DetourIcon";
 import PreparePage from "./prepare/PreparePage";
-import { PlacesExplorer } from "./places/PlacesExplorer";
+import { TripExplorer } from "./TripExplorer";
 import { validatePlacesSearch } from "./places/places-search";
-import { displayPlaces } from "./places/displayPlaces";
 import { shortDate } from "./format";
-import PlanPage from "./plan/PlanPage";
 import "./detour.css";
 import { useTripState } from "./use-trip-state";
 import { TripEditingContext } from "./trip-editing";
-import { AddPlaceModal, EditPlaceModal } from "./places/PlaceModals";
 import "./styles.css";
 import { loadTripSession, sessionOwner, type TripSession } from "./offline-session";
 import { clearOfflineTrip } from "./offline-storage";
@@ -63,7 +61,11 @@ function AuthenticatedDetourApp({loaded, reconnect}: {loaded: TripSession; recon
   }, [prepareOffline]);
   const state = useTripState(loaded);
   const { pathname } = useLocation();
-  const [adding, setAdding] = useState(false);
+  const search = useSearch({ strict: false });
+  const lastPlacesSearch = useRef(search);
+  useEffect(() => {
+    if (pathname === "/") lastPlacesSearch.current = search;
+  }, [pathname, search]);
   const { snapshot } = state;
   const offlineReady = shellStatus === "ready" && state.offlineCurrent && !state.storageError && !state.recovering;
   const offlineDownloading = state.apiState !== "offline" && !state.storageError &&
@@ -76,10 +78,10 @@ function AuthenticatedDetourApp({loaded, reconnect}: {loaded: TripSession; recon
     : "Saving for offline use…";
   const OfflineIcon = state.apiState === "offline" ? WifiOff : !downloadAnimating && offlineReady ? Check : Download;
   const header = <header className="detour-nav">
-    <Link to="/" className="detour-brand"><DetourIcon/>Detour</Link>
-    <span className="detour-trip">{snapshot.trip.name}<small>{shortDate(snapshot.trip.startDate)} – {shortDate(snapshot.trip.endDate)}</small></span>
+    <Link to="/" className="detour-brand" aria-label="Detour"><DetourIcon/><span>Detour</span></Link>
+    <span className="detour-trip"><span>{snapshot.trip.name}</span><small>{shortDate(snapshot.trip.startDate)} – {shortDate(snapshot.trip.endDate)}</small></span>
     <nav aria-label="Main navigation">
-      <Link to="/" aria-current={pathname === "/" ? "page" : undefined}>Places</Link>
+      <Link to="/" search={pathname === "/" ? search : lastPlacesSearch.current} aria-current={pathname === "/" ? "page" : undefined}>Places</Link>
       <Link to="/plan" aria-current={pathname === "/plan" ? "page" : undefined}>Plan</Link>
       <Link to="/preparation" aria-current={pathname === "/preparation" ? "page" : undefined}>Prepare</Link>
     </nav>
@@ -93,24 +95,19 @@ function AuthenticatedDetourApp({loaded, reconnect}: {loaded: TripSession; recon
     {session?.authenticated && !session.localDevelopment && <button className="detour-account" onClick={()=>logout().then(()=>clearOfflineTrip()).then(()=>window.location.reload()).catch(error=>setSessionError(String(error)))}>Sign out</button>}
   </header>;
   if (state.apiError.includes("401") || state.apiError.includes("403")) return <LoginScreen mode="login" expired/>;
-  const selected = new Set(snapshot.places.filter(p => p.selected).map(p => p.id));
   return <TripEditingContext.Provider value={{ canEdit: state.canEdit, reason: state.reason, recovering: state.recovering, reload: state.retry }}><div className="detour-app">
     {sessionError && <div role="alert">{sessionError}</div>}
     {state.apiError && <div className="detour-save-error" role="alert"><strong>Editing paused.</strong> {state.apiError} Reload to check which changes were saved. <button disabled={state.recovering} onClick={state.retry}>{state.recovering ? "Reloading…" : "Reload saved trip"}</button>{state.apiError.includes("401") && <a href="/auth/login?returnUrl=%2F">Sign in</a>}</div>}
-    {state.apiState === "loading" || (state.apiState === "live" && !state.hasSnapshot) ? <>{header}<p role="status">Loading your trip…</p></> : state.apiState === "offline" && !state.hasSnapshot ? <>{header}<p>Your trip could not be loaded. Retry above to continue.</p></> : pathname === "/plan" ? <div className="detour-plan-shell">{header}<PlanPage snapshot={snapshot} update={state.mutate}/></div> : pathname === "/preparation" ? <>{header}<PreparePage snapshot={snapshot} update={state.mutate}/></> : <PlacesExplorer
-      trip={{...snapshot,places:displayPlaces(snapshot.places)}} selected={selected}
-      toggle={id => state.mutate(current => ({...current,places:current.places.map(p=>p.id===id?{...p,selected:!p.selected}:p)}))}
-      loading={false} error="" header={header} onAdd={()=>setAdding(true)}
-      renderEdit={(place, close) => <EditPlaceModal key={place.id} embedded
-        place={snapshot.places.find(p => p.id === place.id) ?? place}
-        onClose={close} onSave={updated => {
-          if (!state.mutate(current => ({...current, places:current.places.map(p => p.id === updated.id ? updated : p)}))) return false;
-          close();
-          return true;
-        }}/>}/>}
-    {adding && <AddPlaceModal onClose={()=>setAdding(false)} onAdd={place=>{if (!state.mutate(current=>({...current,places:[...current.places,place]}))) return false;setAdding(false);return true;}}/>}
+    {state.apiState === "loading" || (state.apiState === "live" && !state.hasSnapshot)
+      ? <>{header}<p role="status">Loading your trip…</p></>
+      : state.apiState === "offline" && !state.hasSnapshot
+        ? <>{header}<p>Your trip could not be loaded. Retry above to continue.</p></>
+        : pathname === "/preparation"
+          ? <>{header}<PreparePage snapshot={snapshot} update={state.mutate}/></>
+          : <TripExplorer key={snapshot.trip.id} snapshot={snapshot} update={state.mutate} header={header} planning={pathname === "/plan"} />}
   </div></TripEditingContext.Provider>;
 }
+
 function RouteShell() {
   return <DetourApp />;
 }

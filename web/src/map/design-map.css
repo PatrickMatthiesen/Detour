@@ -4,3 +4,71 @@
 .dk-route-warning{position:absolute;bottom:70px;right:48px;max-width:min(380px,calc(100% - 64px));margin:0;padding:10px 12px;border:1px solid #ddbc7c;border-radius:var(--radius-sm);background:var(--color-gold-soft);color:#724b12;font:13px/1.4 var(--font-sans);z-index:2}
 .dk-location-error{position:absolute;top:12px;right:52px;max-width:min(320px,calc(100% - 68px));margin:0;padding:10px 12px;border:1px solid #ddbc7c;border-radius:var(--radius-sm);background:var(--color-gold-soft);color:#724b12;font:13px/1.4 var(--font-sans);z-index:2}
 @media(max-width:700px){.dk-map-key{max-width:190px}}
+
+.dk-map {
+  --route-map-paper: #fffaf1;
+  --route-map-ink: #292e27;
+  --route-map-red: #b9422e;
+  overflow: clip;
+}
+.dk-map-canvas[data-unavailable="true"] { visibility: hidden; }
+
+.dk-map-tools {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100% - 65px);
+}
+.dk-map-tools button {
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 1px solid #c9cdd0;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: #263b59;
+  font: 600 12px/1.3 var(--font-sans);
+  cursor: pointer;
+}
+.dk-map-tools button[aria-pressed="true"] {
+  border-color: #263b59;
+  background: #263b59;
+  color: #fff;
+}
+.dk-map-segments { display: inline-flex; }
+.dk-map-segments button { border-radius: 0; }
+.dk-map-segments button + button { margin-left: -1px; }
+.dk-map-segments button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.dk-map-segments button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.dk-map-segments button:focus-visible { z-index: 1; }
+
+.dk-map .dk-location-request { display: none; }
+.dk-map button.maplibregl-ctrl-geolocate:disabled[title] { display: none; }
+.dk-map button.maplibregl-ctrl-geolocate:disabled[title] + .dk-location-request { display: block; border-top: 0; }
+
+.dk-map .dk-location-error, .dk-map-notice { top: 86px; }
+.dk-map-notice {
+  position: absolute;
+  left: 10px;
+  z-index: 2;
+  max-width: calc(100% - 65px);
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: #fffffff0;
+  color: var(--color-muted);
+  font: 11px/1.4 var(--font-sans);
+}
+.dk-map-error {
+  inset: 56px 10px auto;
+  width: fit-content;
+  max-width: calc(100% - 65px);
+  margin: 0;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  font: 13px/1.4 var(--font-sans);
+}
+.dk-map:has(.route-map-legend) .dk-map-key { bottom: 90px; }

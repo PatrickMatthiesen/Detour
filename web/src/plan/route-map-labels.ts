@@ -111,18 +111,46 @@ export function placeRouteLabels(
     const maxX = viewport.width - minX;
     const minY = clearance + height / 2;
     const maxY = viewport.height - minY;
-    const x = Math.min(maxX, Math.max(minX, pin.x));
-    const y = Math.min(maxY, Math.max(minY, pin.y));
+    const clampX = (x: number) => Math.min(maxX, Math.max(minX, x));
+    const clampY = (y: number) => Math.min(maxY, Math.max(minY, y));
+    const x = clampX(pin.x);
+    const y = clampY(pin.y);
     const vertical = (pin.height + height) / 2 + labelGap;
     const horizontal = (pin.width + width) / 2 + labelGap;
+    const below = pin.y + vertical;
+    const above = pin.y - vertical;
+    const right = pin.x + horizontal;
+    const left = pin.x - horizontal;
     const candidates = [
-      { x, y: pin.y + vertical, width, height },
-      { x, y: pin.y - vertical, width, height },
-      { x: pin.x + horizontal, y, width, height },
-      { x: pin.x - horizontal, y, width, height },
+      { x, y: below, width, height },
+      { x, y: above, width, height },
+      { x: right, y, width, height },
+      { x: left, y, width, height },
     ];
-    const placement = candidates.find((box) => box.x >= minX && box.x <= maxX
-      && box.y >= minY && box.y <= maxY && !taken.some((blocker) => overlaps(box, blocker)));
+    const fits = (box: MapBox) => box.x >= minX && box.x <= maxX
+      && box.y >= minY && box.y <= maxY && !taken.some((blocker) => overlaps(box, blocker));
+    let placement = candidates.find(fits);
+    if (!placement) {
+      // Slide toward each corner while keeping the gap from the pin's side.
+      const corners = [];
+      for (const direction of [-1, 1]) {
+        const cornerX = clampX(pin.x + direction * pin.width / 2);
+        const cornerY = clampY(pin.y + direction * pin.height / 2);
+        // On narrow maps a return visit can be boxed in on both sides.
+        // Keep at least a label gap of horizontal overlap with its pin.
+        const edgeX = clampX(pin.x + direction * ((pin.width + width) / 2 - labelGap));
+        corners.push(
+          { x: cornerX, y: below, width, height },
+          { x: cornerX, y: above, width, height },
+          { x: right, y: cornerY, width, height },
+          { x: left, y: cornerY, width, height },
+          { x: edgeX, y: below, width, height },
+          { x: edgeX, y: above, width, height },
+        );
+      }
+      const distanceSquared = (box: MapBox) => (box.x - pin.x) ** 2 + (box.y - pin.y) ** 2;
+      placement = corners.sort((a, b) => distanceSquared(a) - distanceSquared(b)).find(fits);
+    }
     if (placement) {
       placements[index] = placement;
       taken.push(placement);

@@ -1,17 +1,20 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { TripEditingContext } from "../trip-editing";
 import type { TripUpdater } from "../trip-store";
+import { useTripWorkspace, type TripWorkspace } from "../trip-workspace";
 import type { TripSnapshot } from "../types";
 import PlanPage from "./PlanPage";
-import RouteMap from "./RouteMap";
+import { dayStops, routeVisits } from "./route";
 import RoutePanel from "./RoutePanel";
 
-vi.mock("./RouteMap", () => ({ default: vi.fn(() => null) }));
-
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const dates = ["2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22"];
 const snapshot: TripSnapshot = {
@@ -36,29 +39,56 @@ const snapshot: TripSnapshot = {
   packingItems: [],
 };
 
+const noop = () => {};
+
 function tripPanel(trip = snapshot) {
-  const callback = () => {};
-  return (
-    <RoutePanel
-      snapshot={trip}
-      dates={dates}
-      date={dates[0]}
-      onDate={callback}
-      onClose={callback}
-      onAdd={() => true}
-      onRemove={callback}
-      onMove={callback}
-      onStays={callback}
-      onJourney={callback}
-    />
-  );
+  const workspace: TripWorkspace = {
+    planning: true, level: "trip", visits: routeVisits(trip), stops: [],
+    date: dates[0], city: "Copenhagen", visitId: "copenhagen", activeId: null,
+    showSaved: true, fitKey: 0, revealKey: 0, setLevel: noop, setShowSaved: noop,
+    selectVisit: noop, selectStop: noop, selectPlace: noop, placeId: null, clearPlace: noop, selectDate: noop,
+  };
+  return <RoutePanel snapshot={trip} workspace={workspace} onUpdate={() => true}
+    onRemove={noop} onMove={noop} onVisit={noop} onStays={noop} onJourney={noop} onDetails={noop} />;
 }
 
+function Plan({ trip, update = () => true, expose }: {
+  trip: TripSnapshot;
+  update?: (fn: TripUpdater) => boolean;
+  expose?: (workspace: TripWorkspace) => void;
+}) {
+  const workspace = useTripWorkspace(trip, true, noop);
+  expose?.(workspace);
+  return <PlanPage snapshot={trip} workspace={workspace} update={update} />;
+}
+
+const stopTrip: TripSnapshot = {
+  ...snapshot,
+  places: [...snapshot.places, { id: "museum", name: "Museum", city: "Copenhagen" }],
+  activities: [
+    { id: "first", date: dates[0], placeId: "pier" },
+    { id: "second", date: dates[0], placeId: "park" },
+    { id: "fixed", date: dates[0], placeId: null, title: "Lunch", startTime: "12:00" },
+    { id: "coffee", date: dates[0], placeId: null, title: "Coffee" },
+  ],
+};
+
+function button(name: string | RegExp) {
+  return screen.getByRole<HTMLButtonElement>("button", { name });
+}
+
+function installDialogMock() {
+  const original = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true, value(this: HTMLDialogElement) { this.open = true; },
+  });
+  return () => {
+    if (original) Object.defineProperty(HTMLDialogElement.prototype, "showModal", original);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+  };
+}
 it("keeps an unmapped city in the numbered route and separates unmatched journeys", () => {
   const html = renderToStaticMarkup(tripPanel());
-  const mapProps = vi.mocked(RouteMap).mock.lastCall?.[0];
-  expect(mapProps?.points.map(point => point.id)).toEqual(["copenhagen", "unknown", "stockholm"]);
-  expect(mapProps?.points[1].coordinates).toBeNull();
   expect(html).toMatch(/route-panel-number" aria-hidden="true">2<\/span><span class="route-panel-item-copy"><strong>Unmapped city/);
   expect(html).toContain("City location missing");
   expect(html).toContain("Edit journey from Copenhagen to Unmapped city, 20 Dec · car · 45 min · estimated");
@@ -94,45 +124,35 @@ it("keeps flights visible without offering directions for them", () => {
   expect(html).not.toContain("google.com/maps");
 });
 
-it("offers the current day when the trip has no stays", () => {
-  const html = renderToStaticMarkup(tripPanel({ ...snapshot, stays: [], travelLegs: [] }));
-  expect(html).toContain("Open 19 Dec");
-  expect(html).toContain("Back to Plan");
-  expect(html).toContain("Add a city stay to start the trip route.");
+it("opens a day from the trip when there are no stays", () => {
+  render(<Plan trip={{ ...snapshot, stays: [], travelLegs: [] }} />);
+  fireEvent.click(button("Trip"));
+  expect(screen.getByText("Add a city stay to start the trip route.")).toBeTruthy();
+  fireEvent.click(button("19 Dec"));
+  expect(button("19 Dec").getAttribute("aria-current")).toBe("date");
+  expect(screen.getByText("No stops planned for this day.")).toBeTruthy();
 });
 
-it("keeps the route browsable when offline and restores only eligible stop edits", () => {
-  const trip: TripSnapshot = {
-    ...snapshot,
-    places: [...snapshot.places, { id: "museum", name: "Museum", city: "Copenhagen" }],
-    activities: [
-      { id: "first", date: dates[0], placeId: "pier" },
-      { id: "second", date: dates[0], placeId: "park" },
-      { id: "fixed", date: dates[0], placeId: null, title: "Lunch", startTime: "12:00" },
-      { id: "coffee", date: dates[0], placeId: null, title: "Coffee" },
-    ],
-  };
-  const onDate = vi.fn();
-  const onAdd = vi.fn(() => true);
-  const onMove = vi.fn();
-  const onRemove = vi.fn();
-  const callback = () => {};
+it("keeps Plan browsable when offline and restores eligible stop edits", () => {
+  const update = vi.fn((_updater: TripUpdater) => true);
   const panel = (canEdit: boolean) => (
     <TripEditingContext.Provider value={{ canEdit, reason: "Editing is paused while offline." }}>
-      <RoutePanel snapshot={trip} date={dates[0]} dates={dates} onDate={onDate} onClose={callback}
-        onAdd={onAdd} onMove={onMove} onRemove={onRemove} onStays={callback} onJourney={callback} />
+      <Plan trip={stopTrip} update={update} />
     </TripEditingContext.Provider>
   );
   const view = render(panel(true));
-  fireEvent.click(screen.getByRole("button", { name: "Open 19 Dec" }));
-  const place = screen.getByRole<HTMLSelectElement>("combobox", { name: "Add a saved place" });
-  const add = screen.getByRole<HTMLButtonElement>("button", { name: "Add stop" });
-  const move = screen.getByRole<HTMLButtonElement>("button", { name: "Move Park down" });
-  const remove = screen.getByRole<HTMLButtonElement>("button", { name: "Remove Pier from this day" });
-  const boundary = screen.getByRole<HTMLButtonElement>("button", { name: "Move Pier up" });
-  const timedUp = screen.getByRole<HTMLButtonElement>("button", { name: "Move Lunch up" });
-  const timedDown = screen.getByRole<HTMLButtonElement>("button", { name: "Move Lunch down" });
-  fireEvent.change(place, { target: { value: "museum" } });
+  fireEvent.click(button("19 Dec"));
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  fireEvent.click(button("Add stop"));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "copenhagen museum" } });
+  const add = button("Add Museum to this day");
+  for (const name of ["Pier", "Park", "Lunch"]) fireEvent.click(button(`Options for ${name}`));
+  const move = button("Move Park down");
+  const remove = button("Remove Pier from this day");
+  const boundary = button("Move Pier up");
+  const timedUp = button("Move Lunch up");
+  const timedDown = button("Move Lunch down");
+  const time = screen.getByLabelText<HTMLInputElement>("Start time for Lunch");
   expect(add.disabled).toBe(false);
   expect(move.disabled).toBe(false);
   expect(boundary.disabled).toBe(true);
@@ -140,71 +160,124 @@ it("keeps the route browsable when offline and restores only eligible stop edits
   expect(timedDown.disabled).toBe(true);
 
   view.rerender(panel(false));
-  expect(place.disabled).toBe(true);
   expect(add.disabled).toBe(true);
   expect(move.disabled).toBe(true);
   expect(remove.disabled).toBe(true);
+  expect(time.disabled).toBe(true);
   expect(move.title).toBe("Editing is paused while offline.");
-  fireEvent.submit(add.form!);
-  fireEvent.click(move);
-  fireEvent.click(remove);
-  expect(onAdd).not.toHaveBeenCalled();
-  expect(onMove).not.toHaveBeenCalled();
-  expect(onRemove).not.toHaveBeenCalled();
+  for (const action of [add, move, remove]) fireEvent.click(action);
+  expect(update).not.toHaveBeenCalled();
   const walkToPier = screen.getByRole<HTMLAnchorElement>("link", { name: /^Walk, walking directions from your location to Pier \(/ });
   expect(Object.fromEntries(new URL(walkToPier.href).searchParams)).toEqual({
     api: "1", destination: "55.68,12.59", travelmode: "walking",
   });
-  fireEvent.change(screen.getByRole("combobox", { name: "Date" }), { target: { value: dates[1] } });
-  expect(onDate).toHaveBeenCalledWith(dates[1]);
+  const transitToPark = screen.getByRole<HTMLAnchorElement>("link", { name: /^Transit, transit directions from Pier to Park \(/ });
+  expect(new URL(transitToPark.href).searchParams.get("origin")).toBe("55.68,12.59");
 
   view.rerender(panel(true));
-  expect(place.disabled).toBe(false);
   expect(boundary.disabled).toBe(true);
   expect(timedUp.disabled).toBe(true);
   expect(timedDown.disabled).toBe(true);
   fireEvent.click(move);
+  expect(dayStops(update.mock.calls[0][0](stopTrip), dates[0]).map(stop => stop.id))
+    .toEqual(["first", "fixed", "second", "coffee"]);
   fireEvent.click(remove);
+  expect(update.mock.calls[1][0](stopTrip).activities.some(activity => activity.id === "first")).toBe(false);
   fireEvent.click(add);
-  expect(onMove).toHaveBeenCalledWith("second", 1);
-  expect(onRemove).toHaveBeenCalledWith("first");
-  expect(onAdd).toHaveBeenCalledWith(trip.places[2]);
+  expect(update.mock.calls[2][0](stopTrip).activities.at(-1)?.placeId).toBe("museum");
+
+  fireEvent.click(button("20 Dec"));
+  expect(button("20 Dec").getAttribute("aria-current")).toBe("date");
 });
 
-it("shares dates with Plan and reuses an added stop's ID when queued updates replay", () => {
+it("shares dates with the trip route and reuses an added stop's ID when queued updates replay", () => {
   vi.setSystemTime(new Date("2026-12-18T16:00:00Z"));
+  const trip = { ...snapshot, trip: { ...snapshot.trip, timeZone: "Asia/Tokyo" } };
+  const update = vi.fn((_updater: TripUpdater) => true);
+  const view = render(<Plan trip={trip} update={update} />);
+  expect(button("Today").disabled).toBe(false);
+  fireEvent.click(button("Trip"));
+  const visits = screen.getByRole("list", { name: "City visits" });
+  fireEvent.click(within(visits).getByRole("button", { name: /^Unmapped city/ }));
+  expect(button("20 Dec").getAttribute("aria-current")).toBe("date");
+  fireEvent.click(button("Today"));
+  expect(button("19 Dec").getAttribute("aria-current")).toBe("date");
+  fireEvent.click(button("Add stop"));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "pier" } });
+  fireEvent.click(button("Add Pier to this day"));
+
+  const addStop = update.mock.calls[0][0];
+  const optimistic = addStop(trip);
+  const replayed = addStop(trip);
+  expect(optimistic.activities[0].date).toBe(dates[0]);
+  expect(replayed.activities[0].id).toBe(optimistic.activities[0].id);
+
+  view.rerender(<Plan trip={optimistic} update={update} />);
+  fireEvent.click(button("Options for Pier"));
+  fireEvent.click(button("Remove Pier from this day"));
+  const removeStop = update.mock.calls[1][0];
+  expect(removeStop(replayed).activities).toEqual([]);
+});
+
+it("reveals a stop selected by the map and preserves an open stop editor when the selection changes", async () => {
+  let workspace!: TripWorkspace;
   const scrollDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
-  Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
   try {
-    const trip = { ...snapshot, trip: { ...snapshot.trip, timeZone: "Asia/Tokyo" } };
     const update = vi.fn((_updater: TripUpdater) => true);
-    const view = render(<PlanPage snapshot={trip} update={update} />);
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Today" }).disabled).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Route" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open 19 Dec" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Add a saved place" }), { target: { value: "pier" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add stop" }));
+    render(<Plan trip={stopTrip} update={update} expose={current => { workspace = current; }} />);
+    fireEvent.click(button("19 Dec"));
+    fireEvent.click(button("Options for Lunch"));
+    const time = screen.getByLabelText<HTMLInputElement>("Start time for Lunch");
+    const duration = screen.getByLabelText<HTMLInputElement>("Duration for Lunch");
+    fireEvent.change(time, { target: { value: "13:15" } });
 
-    const addStop = update.mock.calls[0][0];
-    const optimistic = addStop(trip);
-    const replayed = addStop(trip);
-    expect(optimistic.activities[0].date).toBe(dates[0]);
-    expect(replayed.activities[0].id).toBe(optimistic.activities[0].id);
+    act(() => workspace.selectStop("second"));
+    expect(button(/^Park/).getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(scrollIntoView.mock.contexts.at(-1)).toBe(button(/^Park/).closest("li")));
+    expect(time.value).toBe("13:15");
+    fireEvent.blur(time);
+    fireEvent.change(duration, { target: { value: "25" } });
+    fireEvent.blur(duration);
+    const changed = update.mock.calls.reduce((trip, [mutation]) => mutation(trip), stopTrip);
+    expect(changed.activities.find(activity => activity.id === "fixed")).toMatchObject({
+      startTime: "13:15", durationMinutes: 25,
+    });
 
-    view.rerender(<PlanPage snapshot={optimistic} update={update} />);
-    fireEvent.click(screen.getByRole("button", { name: "Remove Pier from this day" }));
-    const removeStop = update.mock.calls[1][0];
-    expect(removeStop(replayed).activities).toEqual([]);
-
-    fireEvent.change(screen.getByRole("combobox", { name: "Date" }), { target: { value: dates[1] } });
-    fireEvent.click(screen.getByRole("button", { name: "Back to Plan" }));
-    expect(screen.getByRole("button", { name: "20 Dec" }).getAttribute("aria-current")).toBe("date");
-    fireEvent.click(screen.getByRole("button", { name: "Today" }));
-    expect(screen.getByRole("button", { name: "19 Dec" }).getAttribute("aria-current")).toBe("date");
+    fireEvent.click(button(/^Pier/));
+    expect(workspace.activeId).toBe("first");
   } finally {
-    cleanup();
     if (scrollDescriptor) Object.defineProperty(Element.prototype, "scrollIntoView", scrollDescriptor);
     else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-    vi.useRealTimers();
+  }
+});
+
+it("preserves repeat visits, opens the whole-trip calendar and adds a place selected on the map", () => {
+  const restoreDialog = installDialogMock();
+  const trip = { ...snapshot, stays: [...snapshot.stays.slice(0, 2), { ...snapshot.stays[2], city: "Copenhagen" }] };
+  let workspace!: TripWorkspace;
+  const update = vi.fn((_updater: TripUpdater) => true);
+  try {
+    render(<Plan trip={trip} update={update} expose={current => { workspace = current; }} />);
+    const visit = screen.getByRole<HTMLSelectElement>("combobox", { name: "City visit" });
+    fireEvent.change(visit, { target: { value: "stockholm" } });
+    expect(visit.value).toBe("stockholm");
+    expect(workspace.level).toBe("city");
+    expect(button("21 Dec").getAttribute("aria-current")).toBe("date");
+
+    act(() => workspace.selectPlace("pier"));
+    const details = screen.getByRole("dialog", { name: "Pier" });
+    fireEvent.click(within(details).getByRole("button", { name: "Add to this day" }));
+    expect(update.mock.calls[0][0](trip).activities[0]).toMatchObject({ placeId: "pier", date: dates[2] });
+    expect(workspace.placeId).toBeNull();
+
+    fireEvent.click(button("Whole trip"));
+    const calendar = screen.getByRole("dialog", { name: "Whole trip calendar" });
+    fireEvent.click(within(calendar).getByRole("button", { name: /Sunday.*20 December/i }));
+    expect(screen.queryByRole("dialog", { name: "Whole trip calendar" })).toBeNull();
+    expect(button("20 Dec").getAttribute("aria-current")).toBe("date");
+  } finally {
+    restoreDialog();
   }
 });

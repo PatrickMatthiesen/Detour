@@ -17,11 +17,11 @@ Operate. The first job is to understand what is saved, what is selected, and wha
 
 ## Composition
 
-Desktop opens with a compact top navigation bar naming the active trip and the three working modes. Places uses a two-pane workspace with browse controls in a drawer on the left and geographic context on the right. Plan and Prepare use a single paper workspace with clear sections and date or attention controls. Mobile keeps the top bar, turns the Places pane into a snap-point drawer, and lets Plan and Prepare flow as a single column.
+Places and Plan share a map. On desktop, the list sits in a resizable panel to the left of the map. On phones, drag the panel to its collapsed, half or full position. Keep the date visible in Plan and show saved places on demand. Prepare uses one checklist with collapsible groups and a compact packing toolbar.
 
 ## Signature interaction
 
-Selecting one place wakes its city and area: the place row receives a vermilion marker, the area summary becomes colored, nearby saved places rise in the list, and the map shows the cluster. This is a planning signal, not an itinerary mutation.
+Zooming changes the level of detail without choosing a date. City areas appear in the trip overview. Repeat visits share a pin with a count of the additional visits. Opening the pin shows each visit's number and dates. City and day views number the selected day's stops. Saved places keep their smaller dots. Selecting a numbered stop highlights its row on the same day. Only an explicit edit changes the itinerary.
 
 The location button sits beside the map navigation controls. It requests browser location permission only when clicked, then shows a blue position dot and an accuracy circle. The map follows location updates until the user moves the camera; the dot continues updating, and clicking the button recenters the map. Turning tracking off or leaving the map stops location updates. Location coordinates remain in the browser and are not saved to the trip. Permission and location failures show recovery instructions. Geolocation requires HTTPS or localhost and a browser with location support.
 

@@ -1,10 +1,10 @@
 import type { FeatureCollection, LineString } from "geojson";
 import maplibregl from "maplibre-gl";
-import type { RoutePoint } from "./route";
+import type { RoutePoint, RouteVisit } from "./route";
 
 type Coordinates = NonNullable<RoutePoint["coordinates"]>;
 
-type NumberedRoutePoint = RoutePoint & { number: number };
+type NumberedRoutePoint = RoutePoint & Partial<Pick<RouteVisit, "checkIn" | "checkOut">> & { number: number };
 
 export type RoutePinGroup = {
   coordinates: Coordinates;

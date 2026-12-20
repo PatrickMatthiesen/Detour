@@ -7,7 +7,7 @@ import {
   Clock3,
 } from "lucide-react";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { daySummary, datesForTrip } from "./planning";
 import type { TripSnapshot } from "../types";
 import { dateParts, formatDateTime } from "../format";
@@ -184,6 +184,7 @@ function DayIndicatorPopover({ item, snapshot, date }: { item: IndicatorItem; sn
   const triggerRef = useRef<HTMLSpanElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ left: 8, top: 8 });
   const rawId = useId();
@@ -231,6 +232,11 @@ function DayIndicatorPopover({ item, snapshot, date }: { item: IndicatorItem; sn
     closeTimer.current = setTimeout(closePopover, 180);
   }, [clearClose, closePopover]);
 
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    if (trigger) setPortalContainer(trigger.closest("dialog") ?? trigger.ownerDocument.body);
+  }, []);
+
   useEffect(() => {
     const popover = popoverRef.current;
     if (!popover) return;
@@ -240,11 +246,14 @@ function DayIndicatorPopover({ item, snapshot, date }: { item: IndicatorItem; sn
       popover.removeEventListener("toggle", handleToggle);
       (popover as HTMLDivElement & { hidePopover?: () => void }).hidePopover?.();
     };
-  }, []);
+  }, [portalContainer]);
 
   useEffect(() => {
     if (!open) return;
-    const handleScroll = () => closePopover();
+    const handleScroll = (event: Event) => {
+      if (event.target instanceof Node && popoverRef.current?.contains(event.target)) return;
+      closePopover();
+    };
     window.addEventListener("scroll", handleScroll, true);
     window.addEventListener("resize", positionPopover);
     const frame = requestAnimationFrame(positionPopover);
@@ -294,14 +303,18 @@ function DayIndicatorPopover({ item, snapshot, date }: { item: IndicatorItem; sn
           }
         }}
         onFocus={openPopover}
-        onBlur={scheduleClose}
+        onBlur={(event) => {
+          const popover = popoverRef.current;
+          if (popover?.contains(event.relatedTarget) || (!event.relatedTarget && popover?.matches(":hover"))) return;
+          scheduleClose();
+        }}
         onMouseEnter={openPopover}
         onMouseLeave={scheduleClose}
       >
         <Icon size={14} strokeWidth={2} aria-hidden="true" />
         {item.count !== undefined && <b aria-hidden="true">{item.count}</b>}
       </span>
-      {createPortal(
+      {portalContainer && createPortal(
         <div
           ref={popoverRef}
           id={popoverId}
@@ -310,13 +323,16 @@ function DayIndicatorPopover({ item, snapshot, date }: { item: IndicatorItem; sn
           aria-labelledby={headingId}
           className="trip-calendar-popover"
           style={{ left: `${position.left}px`, top: `${position.top}px` }}
+          onClick={(event) => event.stopPropagation()}
+          onFocus={clearClose}
+          onBlur={scheduleClose}
           onMouseEnter={clearClose}
           onMouseLeave={scheduleClose}
         >
           <h3 id={headingId}>{item.heading}</h3>
           <ul>{item.details.map((detail, index) => <li key={`${detail}-${index}`}>{detail}</li>)}</ul>
         </div>,
-        document.body,
+        portalContainer,
       )}
     </>
   );

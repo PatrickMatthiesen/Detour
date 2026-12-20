@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { assert, expect, it } from "vitest";
 import { overlaps, placeRouteLabels, placeRoutePins } from "./route-map-labels";
 
 const viewport = { width: 351, height: 321 };
@@ -83,6 +83,51 @@ it("keeps the active Asakusa Shrine label clear of a nearby pin", () => {
   const [, placement] = placeRouteLabels([nearby, asakusa], [], viewport);
 
   expect(placement).toMatchObject({ x: 175, y: 96 });
+});
+
+it("keeps the active Tokyo repeat label near its pin when centered positions are blocked", () => {
+  const viewport = { width: 390, height: 393 };
+  const tokyo = {
+    pin: { x: 309, y: 190, width: 52, height: 30 }, width: 48, height: 26, priority: 3,
+  };
+  const nearbyPins = [
+    { x: 309, y: 149, width: 30, height: 30 }, // Nikko
+    { x: 288, y: 224, width: 30, height: 30 }, // Hakone
+    { x: 221, y: 210, width: 30, height: 30 }, // Nagoya
+  ];
+
+  const [placement] = placeRouteLabels([tokyo], nearbyPins, viewport);
+
+  assert(placement);
+  expect(Math.abs(placement.x - tokyo.pin.x)).toBeLessThanOrEqual(tokyo.pin.width / 2);
+  expect(placement.y - tokyo.pin.y).toBe(35);
+  expect(placement.x - placement.width / 2).toBeGreaterThanOrEqual(4);
+  expect(placement.x + placement.width / 2).toBeLessThanOrEqual(viewport.width - 4);
+  expect(placement.y - placement.height / 2).toBeGreaterThanOrEqual(4);
+  expect(placement.y + placement.height / 2).toBeLessThanOrEqual(viewport.height - 4);
+  expect([tokyo.pin, ...nearbyPins].some((pin) => overlaps(placement, pin))).toBe(false);
+});
+
+it("keeps the active Tokyo label visible and clear of obstacles on a 320 × 311 phone viewport", () => {
+  const viewport = { width: 320, height: 311 };
+  const tokyo = {
+    pin: { x: 248, y: 149, width: 43, height: 30 }, width: 50, height: 27, priority: 3,
+  };
+  const obstacles = [
+    { x: 253, y: 115, width: 30, height: 30 }, // Nikko
+    { x: 236, y: 183, width: 30, height: 30 }, // Hakone
+    { x: 181, y: 165, width: 30, height: 30 }, // Nagoya
+    { x: 288, y: 130, width: 29, height: 29 }, // Map control
+  ];
+
+  const [placement] = placeRouteLabels([tokyo], obstacles, viewport);
+
+  assert(placement);
+  expect(placement.x - placement.width / 2).toBeGreaterThanOrEqual(4);
+  expect(placement.x + placement.width / 2).toBeLessThanOrEqual(viewport.width - 4);
+  expect(placement.y - placement.height / 2).toBeGreaterThanOrEqual(4);
+  expect(placement.y + placement.height / 2).toBeLessThanOrEqual(viewport.height - 4);
+  expect([tokyo.pin, ...obstacles].some((box) => overlaps(placement, box))).toBe(false);
 });
 
 it("places a label above its pin when the legend blocks the space below", () => {
