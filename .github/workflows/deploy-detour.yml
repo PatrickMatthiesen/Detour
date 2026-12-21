@@ -35,25 +35,28 @@ jobs:
       DEPLOY_HOST: ${{ secrets.SSH_HOST }}
       DEPLOY_USER: ${{ secrets.SSH_USER }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6.1.0
         with:
-          dotnet-version: 10.0.x
-      - uses: oven-sh/setup-bun@v2
+          global-json-file: global.json
+      - uses: actions/setup-node@v7.2.0
         with:
-          bun-version: 1.4.5
+          node-version: 26.15.1
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.5.0
       - name: Install Aspire CLI
         run: |
           curl --fail --silent --show-error --location https://aspire.dev/install.sh -o "$RUNNER_TEMP/install-aspire.sh"
-          bash "$RUNNER_TEMP/install-aspire.sh" --version 13.6.0-preview.1.26421.15
+          bash "$RUNNER_TEMP/install-aspire.sh" --version 17.0.2
           echo "$HOME/.aspire/bin" >> "$GITHUB_PATH"
       - name: Restore frontend dependencies
         working-directory: web
         run: bun install --frozen-lockfile
       - name: Connect to Tailscale
-        uses: tailscale/github-action@v4
+        uses: tailscale/github-action@v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}

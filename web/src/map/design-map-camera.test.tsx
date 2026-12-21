@@ -78,7 +78,7 @@ function setup(initial: TripWorkspace) {
     getSource: vi.fn(), setPaintProperty: vi.fn(), remove: vi.fn(),
   };
   let container: HTMLElement;
-  mapConstructor.mockImplementation(({ container: host }: { container: HTMLElement }) => {
+  mapConstructor.mockImplementation(function ({ container: host }: { container: HTMLElement }) {
     container = host;
     Object.defineProperties(host, {
       clientWidth: { get: () => width }, clientHeight: { get: () => height },

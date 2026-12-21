@@ -6,11 +6,10 @@ Detour is a personal Japan trip planner. The server owns the trip data; ChatGPT 
 
 Prerequisites:
 
-- .NET SDK 10 or later
-- Aspire CLI 13.6 or later
+- .NET 11 SDK 11.0.101 or later within .NET 11
+- Aspire CLI 17.0.2 or later
 - Docker Desktop running
-- Bun for frontend dependencies, builds, and tests
-- Node.js/npm (currently used by Aspire to launch the Vite development server)
+- Bun 1.5.0 and Node.js 26.15.1 for frontend development, builds, and tests
 
 Start the full development graph from the repository root:
 

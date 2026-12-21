@@ -1,8 +1,8 @@
-#:package Aspire.Hosting.JavaScript@13.6.0-preview.1.26455.1
-#:package Aspire.Hosting.PostgreSQL@13.6.0-preview.1.26455.1
-#:package Aspire.Hosting.Docker@13.6.0-preview.1.26455.1
+#:package Aspire.Hosting.JavaScript@17.0.2
+#:package Aspire.Hosting.PostgreSQL@17.0.2
+#:package Aspire.Hosting.Docker@17.0.2
 #:package Subjective.Aspire.Hosting.Garage@0.1.0-preview.6
-#:sdk Aspire.AppHost.Sdk@13.6.0-preview.1.26421.15
+#:sdk Aspire.AppHost.Sdk@17.0.2
 #:property AspireUseCliBundle=true
 #:property NoWarn=ASPIRECSHARPAPPS001
 
@@ -22,11 +22,15 @@ var postgres = builder.AddPostgres("postgres")
 var tripDb = postgres.AddDatabase("tripdb");
 
 var garage = builder.AddGarage("garage")
+    .WithImageTag("v2.6.0")
+    .WithImageSHA256("4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013")
     .WithDataVolume(builder.ExecutionContext.IsPublishMode ? "detour-garage-data" : null);
 garage.Resource.Provisioner.WithImageSHA256("5bb92ac5c7ac39065333a087b0c0761bce8a05f2a5bffb93f87dce90b416f2d9");
 var photos = garage.AddBucket("photos", "detour-place-photos");
 
 var api = builder.AddCSharpApp("api", "src/Detour.Api")
+    // Detour processes forwarded headers using its own trusted-proxy configuration.
+    .DisableForwardedHeaders()
     .WithReference(tripDb)
     .WithReference(photos)
     .WaitForCompletion(garage.Resource.Provisioner)
@@ -46,6 +50,8 @@ if (builder.ExecutionContext.IsRunMode)
     api.WithEnvironment("TripAdvisor__SeedPath", Path.GetFullPath("data/japan-2026.seed.json"));
 
 var web = builder.AddViteApp("web", "web")
+    .WithBun()
+    .WithDockerfileBaseImage(buildImage: "oven/bun:1.5.0")
     .WithReference(api)
     .WithEnvironment("BROWSER", "none")
     .WaitFor(api);

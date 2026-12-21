@@ -2,7 +2,6 @@
   "appHost": {
     "path": "apphost.cs"
   },
-  "channel": "daily",
   "profiles": {
     "https": {
       "applicationUrl": "https://localhost:17097;http://localhost:15188",
