@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Server;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
@@ -166,7 +167,8 @@ builder.Services.AddAuthorization(options =>
 });
 
 builder.Services.AddMcpServer(options => options.ServerInstructions = TripMcpTools.PhotoInstructions)
-    .WithHttpTransport(options => options.Stateless = false).WithTools<TripMcpTools>();
+    .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.StatefulForInitializeClients)
+    .WithTools<TripMcpTools>();
 builder.Services.AddScoped<OpenIddictInitializer>();
 var app = builder.Build();
 if (trustedProxyAddresses.Length > 0)

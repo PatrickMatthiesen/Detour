@@ -36,7 +36,7 @@ public sealed class PostgresIntegrationTests : IAsyncLifetime
     private string? schema;
     private string? connection;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         if (string.IsNullOrWhiteSpace(baseConnection)) return;
         schema = "trip_test_" + Guid.NewGuid().ToString("N");
@@ -52,7 +52,7 @@ public sealed class PostgresIntegrationTests : IAsyncLifetime
         await context.Database.MigrateAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (string.IsNullOrWhiteSpace(baseConnection) || string.IsNullOrWhiteSpace(schema)) return;
         var admin = new NpgsqlConnectionStringBuilder(baseConnection) { SearchPath = null };
@@ -1102,6 +1102,25 @@ public sealed class PostgresIntegrationTests : IAsyncLifetime
             Assert.Contains("map location", toolsListBody);
             Assert.Contains("Google Places Text Search", toolsListBody);
             Assert.Contains("changes.photo imports", toolsListBody);
+
+            using var discover = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+            {
+                Content = new StringContent("""
+                    {"jsonrpc":"2.0","id":3,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+                    """, Encoding.UTF8, "application/json")
+            };
+            discover.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            discover.Headers.Accept.ParseAdd("application/json");
+            discover.Headers.Accept.ParseAdd("text/event-stream");
+            discover.Headers.Add("MCP-Protocol-Version", "2026-07-28");
+            discover.Headers.Add("Mcp-Method", "server/discover");
+            using var discoverResponse = await oauthClient.SendAsync(discover, TestContext.Current.CancellationToken);
+            var discoverBody = await discoverResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.True(discoverResponse.IsSuccessStatusCode, discoverBody);
+            Assert.False(discoverResponse.Headers.Contains("Mcp-Session-Id"));
+            var discoverData = Assert.Single(discoverBody.Split('\n'), line => line.StartsWith("data:", StringComparison.Ordinal));
+            using var discovery = JsonDocument.Parse(discoverData["data:".Length..]);
+            Assert.Equal(JsonValueKind.Object, discovery.RootElement.GetProperty("result").ValueKind);
 
             using var refresh = await oauthClient.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
             {

@@ -255,7 +255,7 @@ public sealed class TripService(TripDbContext db, OwnerAccessor ownerAccessor, P
         // Refresh earlier reads in this request after acquiring the PostgreSQL lock.
         db.ChangeTracker.Clear();
         return db.Database.IsNpgsql()
-            ? await db.Trips.FromSqlInterpolated($"SELECT * FROM \"Trips\" WHERE \"OwnerId\" = {owner} FOR UPDATE").SingleOrDefaultAsync(ct)
+            ? await db.Trips.FromSql($"SELECT * FROM \"Trips\" WHERE \"OwnerId\" = {owner} FOR UPDATE").SingleOrDefaultAsync(ct)
             : await db.Trips.SingleOrDefaultAsync(x => x.OwnerId == owner, ct);
     }
 

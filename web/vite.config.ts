@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { offlineAppShellPlugin } from "./vite/offline-plugin";
+import { offlineAppShellPlugin } from "./vite/offline-plugin.ts";
 
 const apiTarget =
   process.env.API_HTTP ||
@@ -36,5 +36,9 @@ export default defineConfig({
     port: 5173,
     proxy,
   },
-  build: { outDir: "dist" },
+  build: {
+    outDir: "dist",
+    // Keep the Vite 6 browser targets when building with Vite 8.
+    target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
+  },
 });

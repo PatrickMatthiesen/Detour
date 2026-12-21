@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
-import { createOfflineServiceWorker } from "../src/offline-service-worker";
-import type { OutputBundle } from "rollup";
-import type { Plugin } from "vite";
+import { createOfflineServiceWorker } from "../src/offline-service-worker.ts";
+import type { Plugin, Rolldown } from "vite";
 
 function outputText(source: string | Uint8Array): string {
   return typeof source === "string" ? source : new TextDecoder().decode(source);
 }
 
-function buildFingerprint(bundle: OutputBundle, workerTemplate: string): string {
+function buildFingerprint(bundle: Rolldown.OutputBundle, workerTemplate: string): string {
   const hash = createHash("sha256");
   const relevant = Object.values(bundle)
     .filter((item) => item.type === "chunk" || item.fileName === "index.html")

@@ -23,13 +23,16 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-dotnet@v6.1.0
         with:
-          dotnet-version: 10.0.x
-      - uses: oven-sh/setup-bun@v2
+          global-json-file: global.json
+      - uses: actions/setup-node@v7.2.0
         with:
-          bun-version: 1.4.5
+          node-version: 26.15.1
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.5.0
       - name: Backend tests with isolated PostgreSQL schemas
         env:
           TRIPADVISOR_TEST_CONNECTION: Host=localhost;Port=5432;Username=postgres;Password=ci-only-password;Database=postgres
