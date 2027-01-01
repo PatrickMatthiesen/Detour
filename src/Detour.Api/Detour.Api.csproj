@@ -22,7 +22,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="11.0.1" />
-    <PackageReference Include="AWSSDK.S3" Version="4.1.100.2" />
+    <PackageReference Include="AWSSDK.S3" Version="4.1.100.3" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
     <PackageReference Include="OpenIddict.AspNetCore" Version="7.10.1" />
